@@ -43,6 +43,8 @@ If Google Drive creates conflict copies (`vendas (1).csv`), the app shows a warn
 |---|---|
 | `api.py` | local server: stores records in the CSVs, serves `web/` |
 | `web/` | the whole UI and all the calculations (index.html, app.js, style.css) |
+| `web/storage.js` | storage layer: `LocalServerStore` (PC, via api.py) or `FileStore` + a file backend (phone: Google Drive). Same CSV rules as api.py |
+| `instructions.txt` | setup guide for the end user (Portuguese): Drive folder, PC app, phone |
 | `tools/repair_data.py` | fixes garbled accents / spaces in an existing `vendas.csv` (report-only unless `--apply`) |
 | `vendas.spec` | PyInstaller build |
 

@@ -1,0 +1,86 @@
+MAPA DE VENDAS - INSTRUÇÕES
+===========================
+
+A aplicação guarda tudo em dois ficheiros, sempre juntos na mesma pasta:
+
+    vendas.csv      as vendas
+    objetivos.csv   os objetivos mensais / anuais (criado ao gravar o primeiro objetivo)
+    backup\         cópias de segurança automáticas (uma por dia, as últimas 60)
+
+Pondo essa pasta no Google Drive, os dados ficam guardados na nuvem e a mesma pasta
+serve o computador e o telemóvel.
+
+
+1. CRIAR A PASTA NO GOOGLE DRIVE (uma vez)
+------------------------------------------
+1. Instale o "Google Drive para computador": https://www.google.com/drive/download/
+2. Inicie sessão com a sua conta Google. O Drive aparece no Explorador do Windows
+   como uma unidade (normalmente G:), com a pasta "O meu disco" (ou "My Drive").
+3. Dentro de "O meu disco" crie uma pasta, por exemplo:  Vendas
+4. Copie para essa pasta o ficheiro vendas.csv (e objetivos.csv, se já existir).
+
+Recomendado: no Explorador, clique com o botão direito na pasta Vendas
+> Acesso offline > Disponível offline. Assim a aplicação funciona mesmo sem internet;
+as alterações são enviadas para a nuvem quando a ligação voltar.
+
+
+2. COMPUTADOR (Windows)
+-----------------------
+Instalação
+1. Copie o ficheiro "MapaVendas 2.0.exe" para o computador (ex.: Ambiente de trabalho).
+   Não é preciso instalar mais nada.
+2. Abra-o com duplo clique. Na primeira vez o Windows pode mostrar
+   "O Windows protegeu o seu PC": clique em "Mais informações" > "Executar mesmo assim".
+   (Acontece porque a aplicação não tem assinatura digital; só aparece uma vez.)
+
+Escolher a pasta dos dados (só na primeira vez)
+1. No canto superior direito clique no caminho da pasta (o botão com a bolinha verde).
+2. Clique em "Escolher…" e selecione a pasta Vendas do Google Drive
+   (ex.: G:\O meu disco\Vendas).
+3. Confirme que aparecem os ficheiros vendas.csv e objetivos.csv e clique em
+   "Usar esta pasta". A escolha fica memorizada.
+
+Uso
+- Fechar a janela fecha a aplicação.
+- A bolinha no canto superior direito:
+    verde    = tudo bem
+    amarela  = o Google Drive criou uma cópia em conflito (ex.: "vendas (1).csv");
+               confirme que não falta nenhuma venda e apague a cópia
+    vermelha = a pasta não está acessível (o Google Drive está ligado?)
+- Se tiver o vendas.csv aberto no Excel, a aplicação não consegue gravar: feche o Excel.
+  Pode abrir o ficheiro no Excel para consultar, mas grave as alterações na aplicação.
+- Linhas acrescentadas diretamente no Excel recebem um ID automaticamente.
+
+Atualizar para uma versão nova
+- Feche a aplicação e substitua o .exe pelo novo. Os dados e a pasta escolhida mantêm-se.
+
+Recuperar dados
+- Na subpasta backup há uma cópia por dia (ex.: vendas_2026-12-05.csv).
+  Para voltar atrás: feche a aplicação e copie a cópia desejada por cima de vendas.csv
+  (mudando-lhe o nome para vendas.csv).
+
+Se algo correr mal
+- O registo da aplicação está em:  %APPDATA%\VendasLuis\app.log
+  (escreva %APPDATA%\VendasLuis na barra do Explorador). Envie esse ficheiro ao suporte.
+
+
+3. TELEMÓVEL (em preparação)
+----------------------------
+A versão para telemóvel ainda não está disponível. Quando estiver, os passos serão:
+
+1. Abra no telemóvel o endereço da aplicação (será enviado):
+     - Android: no Chrome
+     - iPhone:  no Safari (obrigatório no iPhone)
+2. Inicie sessão com a MESMA conta Google onde está a pasta Vendas e autorize o acesso.
+   A aplicação só tem acesso aos ficheiros que escolher, não ao resto do seu Drive.
+3. Escolha a pasta Vendas (ou os ficheiros vendas.csv e objetivos.csv).
+4. Instale no ecrã principal:
+     - Android: menu ⋮ > "Adicionar ao ecrã principal" / "Instalar aplicação"
+     - iPhone:  botão Partilhar > "Adicionar ao ecrã principal"
+   Fica com o ícone do carro, como uma aplicação normal.
+
+Bom saber
+- De vez em quando a aplicação pode pedir para iniciar sessão no Google outra vez.
+- Computador e telemóvel usam os mesmos ficheiros: o que gravar num aparece no outro
+  (no computador, após o Google Drive sincronizar - normalmente poucos segundos).
+- Evite editar a MESMA venda no computador e no telemóvel ao mesmo tempo.

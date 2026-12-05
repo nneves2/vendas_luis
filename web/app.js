@@ -116,21 +116,12 @@ function toast(msg, kind = '') {
     setTimeout(() => el.remove(), kind === 'err' ? 8000 : 3500);
 }
 
-// ============================================================ API
-async function api(path, options = {}) {
-    const res = await fetch('/api/' + path, {
-        headers: { 'Content-Type': 'application/json' },
-        ...options,
-        body: options.body ? JSON.stringify(options.body) : undefined,
-    });
-    let data = {};
-    try { data = await res.json(); } catch { /* not JSON */ }
-    if (!res.ok || data.success === false) throw new Error(data.error || `Erro ${res.status}`);
-    return data;
-}
+// ============================================================ storage (see storage.js)
+const store = window.Storage_.createStore();
 
 async function loadAll() {
-    const [v, o] = await Promise.all([api('vendas'), api('objetivos')]);
+    const v = await store.list('vendas');
+    const o = await store.list('objetivos');
     state.vendas = v.data;
     state.objetivos = o.data;
     state.versions = { vendas: v.version, objetivos: o.version };
@@ -650,7 +641,7 @@ async function saveCard() {
     $('#saleSave').disabled = true;
     try {
         if (c.isNew) {
-            const res = await api('vendas', { method: 'POST', body: values });
+            const res = await store.create('vendas', values);
             state.vendas.push(res.record);
             state.versions.vendas = res.version;
             c.record = res.record; c.id = res.record.ID; c.isNew = false;
@@ -660,7 +651,7 @@ async function saveCard() {
             const changes = {};
             for (const [k, v] of Object.entries(values)) if ((original[k] ?? '') !== v) changes[k] = v;
             if (Object.keys(changes).length) {
-                const res = await api(`vendas/${encodeURIComponent(c.id)}`, { method: 'PUT', body: changes });
+                const res = await store.update('vendas', c.id, changes);
                 Object.assign(original, res.record);
                 state.versions.vendas = res.version;
                 c.record = { ...res.record };
@@ -681,7 +672,7 @@ async function deleteCard() {
     const c = state.card;
     if (!confirm(`Apagar a venda de "${c.record.Cliente_Nome || ''}"? Esta ação não pode ser anulada.`)) return;
     try {
-        const res = await api(`vendas/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+        const res = await store.remove('vendas', c.id);
         state.vendas = state.vendas.filter(r => r.ID !== c.id);
         state.versions.vendas = res.version;
         closeCard(true);
@@ -775,8 +766,8 @@ async function submitTarget(e) {
     }
     try {
         const res = id
-            ? await api(`objetivos/${encodeURIComponent(id)}`, { method: 'PUT', body: rec })
-            : await api('objetivos', { method: 'POST', body: rec });
+            ? await store.update('objetivos', id, rec)
+            : await store.create('objetivos', rec);
         state.objetivos = state.objetivos.filter(o => o.ID !== res.record.ID).concat(res.record);
         state.versions.objetivos = res.version;
         state.year = +rec.Ano;
@@ -789,7 +780,7 @@ async function submitTarget(e) {
 async function deleteTarget(id) {
     if (!confirm('Apagar este objetivo?')) return;
     try {
-        const res = await api(`objetivos/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const res = await store.remove('objetivos', id);
         state.objetivos = state.objetivos.filter(o => o.ID !== id);
         state.versions.objetivos = res.version;
         if (state.editingTargetId === id) resetTargetForm();
@@ -807,7 +798,7 @@ async function copyTargetsFromPreviousYear() {
     try {
         for (const o of todo) {
             const { ID, ...rest } = o;
-            const res = await api('objetivos', { method: 'POST', body: { ...rest, Ano: String(y) } });
+            const res = await store.create('objetivos', { ...rest, Ano: String(y) });
             state.objetivos.push(res.record);
             state.versions.objetivos = res.version;
         }
@@ -863,7 +854,7 @@ function renderSyncChip() {
 
 async function pollStatus() {
     try {
-        const st = await api('status');
+        const st = await store.status();
         const changed = lastStatus && (st.data_dir !== lastStatus.data_dir ||
             st.files.vendas.version !== state.versions.vendas || st.files.objetivos.version !== state.versions.objetivos);
         lastStatus = st;
@@ -880,10 +871,11 @@ async function pollStatus() {
 }
 
 async function openSettings() {
-    const cfg = await api('config');
+    const cfg = await store.getConfig();
     $('#dataDirInput').value = cfg.data_dir;
-    const st = await api('status');
-    const sep = st.data_dir.includes('/') ? '/' : '\\';
+    $('#dataDirInput').readOnly = store.capabilities.folderPicker !== 'local';
+    const st = await store.status();
+    const sep = st.data_dir.includes('\\') ? '\\' : (st.data_dir.includes('/') ? '/' : ' › ');
     const line = (file, info) => `<div>${info.exists ? '✓' : '○'} <code>${esc(st.data_dir + sep + file)}</code> ${info.exists ? '' : '<span class="dim">(será criado ao gravar)</span>'}</div>`;
     $('#settingsStatus').innerHTML = `<div style="margin-bottom:4px">Ficheiros nesta pasta:</div>` +
         line('vendas.csv', st.files.vendas) + line('objetivos.csv', st.files.objetivos) +
@@ -892,7 +884,7 @@ async function openSettings() {
 }
 async function saveSettings() {
     try {
-        lastStatus = await api('config', { method: 'POST', body: { data_dir: $('#dataDirInput').value } });
+        lastStatus = await store.setConfig($('#dataDirInput').value);
         $('#settingsModal').classList.add('hidden');
         await loadAll();
         toast('Pasta de dados alterada.', 'good');
@@ -948,7 +940,7 @@ function wire() {
     $('#settingsClose').onclick = $('#settingsCancel').onclick = () => $('#settingsModal').classList.add('hidden');
     $('#settingsSave').onclick = saveSettings;
     $('#browseBtn').onclick = async () => {
-        try { const r = await api('config/browse', { method: 'POST' }); if (r.data_dir) $('#dataDirInput').value = r.data_dir; }
+        try { const r = await store.browse(); if (r.data_dir) $('#dataDirInput').value = r.data_dir; }
         catch (e) { toast(e.message, 'err'); }
     };
 
@@ -980,7 +972,7 @@ async function init() {
     wire();
     resetTargetForm();
     try {
-        lastStatus = await api('status');
+        lastStatus = await store.status();
         await loadAll();
         applyHash();
     } catch (e) {
