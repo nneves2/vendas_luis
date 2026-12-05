@@ -166,47 +166,82 @@
             await waitFor(() => window.gapi);
             await new Promise((resolve, reject) => gapi.load('picker', { callback: resolve, onerror: () => reject(new Error('Não foi possível abrir o Google Drive.')) }));
             const P = google.picker;
-            return new Promise((resolve, reject) => {
-                // Three tabs, browsable from the top: My Drive, Shared with me, Shared drives.
-                const csvView = label => {
-                    const v = new P.DocsView(P.ViewId.DOCS)
-                        .setIncludeFolders(true)
-                        .setSelectFolderEnabled(false)
-                        .setMode(P.DocsViewMode.LIST)
-                        .setMimeTypes('text/csv,application/vnd.ms-excel,text/plain');
-                    if (v.setLabel) v.setLabel(label);
-                    return v;
-                };
-                const picker = new P.PickerBuilder()
-                    .addView(csvView('O meu disco').setParent('root'))
-                    .addView(csvView('Partilhados comigo').setOwnedByMe(false))
-                    .addView(csvView('Drives partilhados').setEnableDrives(true))
-                    .enableFeature(P.Feature.MULTISELECT_ENABLED)
-                    .enableFeature(P.Feature.SUPPORT_DRIVES)
+            const name = d => String(d[P.Document.NAME]).toLowerCase();
+
+            // 1) vendas.csv (and objetivos.csv, if the user taps both), browsable from the top
+            const docs = await this._picker(P, token, 'Escolha vendas.csv e objetivos.csv', [
+                this._csvView(P, 'O meu disco').setParent('root'),
+                this._csvView(P, 'Partilhados comigo').setOwnedByMe(false),
+                this._csvView(P, 'Drives partilhados').setEnableDrives(true),
+            ], true);
+            if (!docs) throw new Error('Nenhum ficheiro escolhido.');
+            const vendas = docs.find(d => name(d) === 'vendas.csv') || docs.find(d => /venda/i.test(name(d)));
+            if (!vendas) throw new Error('Escolha pelo menos o ficheiro vendas.csv.');
+            const folderId = vendas[P.Document.PARENT_ID] || '';
+            let obj = docs.find(d => name(d) === 'objetivos.csv');
+            this.saved.files = { 'vendas.csv': { id: vendas[P.Document.ID] } };
+            this.saved.folderId = folderId;
+
+            // 2) objetivos.csv not picked: the app can only open files the user picked (drive.file),
+            //    so look for one already granted in that folder, else ask for it inside the same folder.
+            //    Without this, the first saved target would create a second objetivos.csv there.
+            let objId = obj ? obj[P.Document.ID] : await this._grantedInFolder('objetivos.csv', folderId);
+            if (!objId && folderId) {
+                const more = await this._picker(P, this._token(), 'Agora escolha objetivos.csv (Cancelar se ainda não existe)', [
+                    this._csvView(P, 'Pasta das vendas').setParent(folderId),
+                ], false);
+                obj = (more || []).find(d => name(d) === 'objetivos.csv') || (more || [])[0];
+                if (obj) objId = obj[P.Document.ID];
+            }
+            if (objId) this.saved.files['objetivos.csv'] = { id: objId };
+
+            this.saved.folderName = await this._folderName(folderId);
+            this._save();
+            return { data_dir: this.name };
+        }
+
+        _csvView(P, label) {
+            const v = new P.DocsView(P.ViewId.DOCS)
+                .setIncludeFolders(true)
+                .setSelectFolderEnabled(false)
+                .setMode(P.DocsViewMode.LIST)
+                .setMimeTypes('text/csv,application/vnd.ms-excel,text/plain');
+            if (v.setLabel) v.setLabel(label);
+            return v;
+        }
+
+        /** Opens the Google Picker; resolves with the picked documents, or null if cancelled */
+        _picker(P, token, title, views, multi) {
+            return new Promise(resolve => {
+                const b = new P.PickerBuilder();
+                views.forEach(v => b.addView(v));
+                if (multi) b.enableFeature(P.Feature.MULTISELECT_ENABLED);
+                b.enableFeature(P.Feature.SUPPORT_DRIVES)
                     .setOAuthToken(token)
                     .setDeveloperKey(this.cfg.apiKey)
                     .setAppId(this.cfg.appId)
                     .setLocale('pt-PT')
-                    .setTitle('Escolha vendas.csv e objetivos.csv')
-                    .setCallback(async data => {
+                    .setTitle(title)
+                    .setCallback(data => {
                         const action = data[P.Response.ACTION];
-                        if (action === P.Action.CANCEL) return reject(new Error('Nenhum ficheiro escolhido.'));
-                        if (action !== P.Action.PICKED) return;
-                        const docs = data[P.Response.DOCUMENTS] || [];
-                        const byName = n => docs.find(d => String(d[P.Document.NAME]).toLowerCase() === n);
-                        const vendas = byName('vendas.csv') || docs.find(d => /venda/i.test(d[P.Document.NAME]));
-                        if (!vendas) return reject(new Error('Escolha pelo menos o ficheiro vendas.csv.'));
-                        const obj = byName('objetivos.csv');
-                        this.saved.files = { 'vendas.csv': { id: vendas[P.Document.ID] } };
-                        if (obj) this.saved.files['objetivos.csv'] = { id: obj[P.Document.ID] };
-                        this.saved.folderId = vendas[P.Document.PARENT_ID] || this.saved.folderId;
-                        this.saved.folderName = await this._folderName(this.saved.folderId);
-                        this._save();
-                        resolve({ data_dir: this.name });
+                        if (action === P.Action.CANCEL) resolve(null);
+                        else if (action === P.Action.PICKED) resolve(data[P.Response.DOCUMENTS] || []);
                     })
-                    .build();
-                picker.setVisible(true);
+                    .build()
+                    .setVisible(true);
             });
+        }
+
+        /** Id of a file with this name in the folder that the app can already open, or '' */
+        async _grantedInFolder(file, folderId) {
+            if (!folderId) return '';
+            try {
+                const q = encodeURIComponent(`trashed=false and name='${file}' and '${folderId}' in parents`);
+                const r = await this._fetch(`${API}/files?q=${q}&fields=files(id)&pageSize=1&includeItemsFromAllDrives=true&supportsAllDrives=true`);
+                if (!r.ok) return '';
+                const { files = [] } = await r.json();
+                return files.length ? files[0].id : '';
+            } catch { return ''; }
         }
 
         // ------------------------------------------------------------ file backend (used by FileStore)
