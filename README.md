@@ -48,7 +48,7 @@ If Google Drive creates conflict copies (`vendas (1).csv`), the app shows a warn
 | `web/config.js` | Google Cloud client ID / API key / project number (not secrets) |
 | `web/env.js` | `VENDAS_MODE`: `'drive'` when hosted; api.py answers `'local'` instead |
 | `web/manifest.webmanifest`, `web/sw.js` | installable phone app (PWA) and offline app shell |
-| `netlify.toml` | hosting of `web/` for the phone (no data there) |
+| `.github/workflows/pages.yml` | publishes `web/` to GitHub Pages on every push to main (no data there) |
 | `instructions.txt` | setup guide for the end user (Portuguese): Drive folder, PC app, phone |
 | `tools/repair_data.py` | fixes garbled accents / spaces in an existing `vendas.csv` (report-only unless `--apply`) |
 | `vendas.spec` | PyInstaller build |

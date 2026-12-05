@@ -144,7 +144,7 @@ F. Cliente OAuth (o "ID de cliente")
    2. Tipo de aplicação: "Aplicação Web" (Web application). Nome: Mapa de Vendas Web.
    3. "Origens JavaScript autorizadas" (Authorized JavaScript origins) > "Adicionar URI":
          http://localhost:8080          (para testes no computador)
-      O endereço final da aplicação (ex.: https://mapa-vendas.netlify.app) é
+      O endereço final da aplicação (https://nneves2.github.io) é
       acrescentado aqui mais tarde, quando estiver publicado.
       Não é preciso preencher "URIs de redirecionamento".
    4. "Criar" (Create). Copie o "ID de cliente" (Client ID), que termina em
@@ -156,7 +156,7 @@ G. Chave de API (para o seletor de pastas do Drive)
    2. Clique na chave para a editar:
         - Restrições de aplicações: "Websites" (Websites) > adicione
               http://localhost:8080/*
-          (e mais tarde o endereço final, ex.: https://mapa-vendas.netlify.app/*)
+          (e mais tarde o endereço final: https://nneves2.github.io/vendas_luis/*)
         - Restrições de API: "Restringir chave" > marque "Google Picker API".
       > Guardar.
 
@@ -183,35 +183,37 @@ J. Depois de tudo testado (opcional)
    uma vez por semana.
 
 
-5. ENDEREÇO DA APLICAÇÃO NO TELEMÓVEL - NETLIFY (uma vez, feito por quem prepara a aplicação)
---------------------------------------------------------------------------------------------
-O telemóvel abre a aplicação a partir de um endereço web privado. No Netlify fica
+5. ENDEREÇO DA APLICAÇÃO NO TELEMÓVEL - GITHUB PAGES (uma vez, feito por quem prepara a aplicação)
+--------------------------------------------------------------------------------------------------
+O telemóvel abre a aplicação a partir de um endereço web. No GitHub Pages fica
 apenas o código da aplicação (a pasta web do projeto); os dados NUNCA vão para lá:
-ficam no Google Drive do utilizador. É gratuito. O endereço não aparece em lado nenhum
-e, mesmo que alguém o abra, sem a conta Google do utilizador não vê nenhum dado.
+ficam no Google Drive do utilizador. É gratuito. Mesmo que alguém abra o endereço,
+sem a conta Google do utilizador não vê nenhum dado.
 
-A. Criar o site
-   1. Abra https://app.netlify.com e crie conta com "Sign up with GitHub"
-      (a conta GitHub onde está o repositório vendas_luis).
-   2. "Add new project" (ou "Add new site") > "Import an existing project" > "GitHub".
-   3. Autorize o Netlify só no repositório vendas_luis (pode continuar privado).
-   4. Escolha vendas_luis. As definições vêm do ficheiro netlify.toml do projeto
-      (pasta publicada: web, sem comando de build). > "Deploy".
-   5. "Site configuration" (ou "Project configuration") > "Change site name":
-      escolha um nome pouco óbvio, ex.: mapa-vendas-la7. O endereço fica
-      https://mapa-vendas-la7.netlify.app
+A. Ativar o GitHub Pages
+   1. No GitHub, repositório vendas_luis > "Settings" > "General" > fundo da página >
+      "Change repository visibility" > "Public". (No plano gratuito o GitHub Pages
+      exige repositório público. O repositório só tem código, nenhum dado.)
+   2. "Settings" > "Pages" > "Build and deployment" > "Source": "GitHub Actions".
+   3. Separador "Actions" > "Publish to GitHub Pages" > "Run workflow" (só da
+      primeira vez). Quando ficar verde, a aplicação está em
+         https://nneves2.github.io/vendas_luis/
 
 B. Autorizar esse endereço no Google Cloud (secção 4)
    1. Passo F: no cliente OAuth, em "Origens JavaScript autorizadas" acrescente
-         https://mapa-vendas-la7.netlify.app        (sem / no fim)
+         https://nneves2.github.io                  (sem /vendas_luis e sem / no fim)
    2. Passo G: na chave de API, em "Websites" acrescente
-         https://mapa-vendas-la7.netlify.app/*
+         https://nneves2.github.io/vendas_luis/*
    3. Guarde. Pode demorar alguns minutos a fazer efeito.
 
-C. Atualizações
-   Cada alteração enviada para o GitHub (branch main) é publicada sozinha no Netlify
-   em menos de um minuto. No telemóvel, a versão nova aparece ao abrir a aplicação.
+C. Instalar no telemóvel
+   Android (Chrome): abrir o endereço > menu ⋮ > "Instalar aplicação".
+   iPhone (Safari): abrir o endereço > Partilhar > "Adicionar ao ecrã principal".
 
-D. Testar no computador antes (opcional, para o programador)
+D. Atualizações
+   Cada alteração enviada para o GitHub (branch main) é publicada sozinha em
+   1 a 2 minutos. No telemóvel, a versão nova aparece ao abrir a aplicação.
+
+E. Testar no computador antes (opcional, para o programador)
       .venv\Scripts\python -m http.server 8080 --directory web
    e abrir http://localhost:8080 no Chrome (por isso o passo F inclui esse endereço).
