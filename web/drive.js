@@ -138,7 +138,7 @@
         /** Files already granted to this app (e.g. picked on another device) */
         async _findGrantedFiles() {
             const q = encodeURIComponent(`trashed=false and (${FILES.map(n => `name='${n}'`).join(' or ')})`);
-            const r = await this._fetch(`${API}/files?q=${q}&fields=files(id,name,parents,modifiedTime)&orderBy=modifiedTime desc&pageSize=20`);
+            const r = await this._fetch(`${API}/files?q=${q}&fields=files(id,name,parents,modifiedTime)&orderBy=modifiedTime desc&pageSize=20&includeItemsFromAllDrives=true&supportsAllDrives=true`);
             const { files = [] } = await r.json();
             const vendas = files.find(f => f.name === 'vendas.csv');
             if (!vendas) return;
@@ -154,7 +154,7 @@
         async _folderName(id) {
             if (!id) return '';
             try {
-                const r = await this._fetch(`${API}/files/${id}?fields=name`);
+                const r = await this._fetch(`${API}/files/${id}?fields=name&supportsAllDrives=true`);
                 return r.ok ? (await r.json()).name : '';
             } catch { return ''; }
         }
@@ -167,15 +167,22 @@
             await new Promise((resolve, reject) => gapi.load('picker', { callback: resolve, onerror: () => reject(new Error('Não foi possível abrir o Google Drive.')) }));
             const P = google.picker;
             return new Promise((resolve, reject) => {
-                const view = new P.DocsView(P.ViewId.DOCS)
-                    .setIncludeFolders(true)
-                    .setSelectFolderEnabled(false)
-                    .setMode(P.DocsViewMode.LIST)
-                    .setMimeTypes('text/csv,application/vnd.ms-excel,text/plain');
-                if (this.saved.folderId) view.setParent(this.saved.folderId);
+                // Three tabs, browsable from the top: My Drive, Shared with me, Shared drives.
+                const csvView = label => {
+                    const v = new P.DocsView(P.ViewId.DOCS)
+                        .setIncludeFolders(true)
+                        .setSelectFolderEnabled(false)
+                        .setMode(P.DocsViewMode.LIST)
+                        .setMimeTypes('text/csv,application/vnd.ms-excel,text/plain');
+                    if (v.setLabel) v.setLabel(label);
+                    return v;
+                };
                 const picker = new P.PickerBuilder()
-                    .addView(view)
+                    .addView(csvView('O meu disco').setParent('root'))
+                    .addView(csvView('Partilhados comigo').setOwnedByMe(false))
+                    .addView(csvView('Drives partilhados').setEnableDrives(true))
                     .enableFeature(P.Feature.MULTISELECT_ENABLED)
+                    .enableFeature(P.Feature.SUPPORT_DRIVES)
                     .setOAuthToken(token)
                     .setDeveloperKey(this.cfg.apiKey)
                     .setAppId(this.cfg.appId)
@@ -229,7 +236,7 @@
         async readText(file) {
             const id = this._id(file);
             if (!id) return null;
-            const r = await this._fetch(`${API}/files/${id}?alt=media`);
+            const r = await this._fetch(`${API}/files/${id}?alt=media&supportsAllDrives=true`);
             if (r.status === 404) return null;
             await this._check(r, 'ler ' + file);
             const buf = await r.arrayBuffer();
@@ -239,7 +246,7 @@
         async version(file) {
             const id = this._id(file);
             if (!id) return null;
-            const r = await this._fetch(`${API}/files/${id}?fields=version,trashed`);
+            const r = await this._fetch(`${API}/files/${id}?fields=version,trashed&supportsAllDrives=true`);
             if (r.status === 404) return null;
             await this._check(r, 'ver ' + file);
             const meta = await r.json();
@@ -251,7 +258,7 @@
             const id = this._id(file);
             if (id) {   // overwrite in place
                 const keep = this._keepNext[file] ? 'true' : 'false';
-                const r = await this._fetch(`${UPLOAD}/files/${id}?uploadType=media&keepRevisionForever=${keep}`, { method: 'PATCH', body: blob });
+                const r = await this._fetch(`${UPLOAD}/files/${id}?uploadType=media&keepRevisionForever=${keep}&supportsAllDrives=true`, { method: 'PATCH', body: blob });
                 await this._check(r, 'gravar ' + file);
                 this._keepNext[file] = false;
                 return;
@@ -261,7 +268,7 @@
             const form = new FormData();
             form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
             form.append('file', blob);
-            const r = await this._fetch(`${UPLOAD}/files?uploadType=multipart&fields=id`, { method: 'POST', body: form });
+            const r = await this._fetch(`${UPLOAD}/files?uploadType=multipart&fields=id&supportsAllDrives=true`, { method: 'POST', body: form });
             await this._check(r, 'criar ' + file);
             this.saved.files[file] = { id: (await r.json()).id };
             this._save();
