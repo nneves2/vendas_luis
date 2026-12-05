@@ -1,5 +1,6 @@
 # Publishes the phone version (the web/ folder, plain files, no build step) to GitHub Pages
 # on every push to main. The data is never here: the app reads/writes the CSVs in Google Drive.
+# If a run fails with "Deployment failed, try again later" (GitHub side), use Re-run jobs.
 name: Publish to GitHub Pages
 
 on:
