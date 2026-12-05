@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mapa de Vendas Luís Alves</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <style>
+        :root {
+            --bg: #0b0e14;
+            --surface: #161b22;
+            --primary: #58a6ff;
+            --accent: #3fb950;
+            --line: #f78166;
+            --text-main: #c9d1d9;
+            --text-dim: #8b949e;
+            --border: #30363d;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text-main);
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            margin: 0; padding: 20px;
+            display: flex; flex-direction: column; align-items: center;
+        }
+    
+
+        .container { width: 100%; max-width: 1200px; }
+
+        #dropZone {
+            padding: 80px 40px;
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            text-align: center;
+            margin: 40px 0;
+            cursor: pointer;
+            transition: 0.3s;
+            background: rgba(22, 27, 34, 0.5);
+        }
+        #dropZone:hover { border-color: var(--primary); background: rgba(88, 166, 255, 0.05); }
+
+        .header-section { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; position: relative; z-index: 2; }
+        .header-actions { display: flex; gap: 10px; align-items: center; flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; min-width: 0; padding-bottom: 2px; }
+        .header-search-group { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+        .search-box { background: var(--surface); border: 1px solid var(--border); padding: 12px 20px; border-radius: 10px; color: white; width: 260px; outline: none; position: relative; z-index: 2; }
+        .modal-input { width: 100%; background: #0f1420; color: #c9d1d9; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+        .chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 25px; height: 400px; position: relative; z-index: 1; }
+        #chartScroll {
+            width: 100%;
+            min-width: 0;
+            overflow-x: auto !important;
+            overflow-y: hidden !important;
+            display: flex;
+            align-items: flex-end;
+        }
+        #salesChart {
+            min-width: 0;
+            height: 100%;
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+            max-width: 100%;
+            max-height: 100%;
+            box-sizing: border-box;
+        }
+
+        .table-wrapper-btn-row { display: flex; justify-content: flex-end; margin: 18px 0 10px 0; }
+        .table-wrapper { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; position: relative; z-index: 2; }
+        table { width: 100%; border-collapse: collapse; text-align: left; }
+        th { padding: 16px; color: var(--text-dim); font-size: 11px; text-transform: uppercase; border-bottom: 1px solid var(--border); background: rgba(255,255,255,0.02); }
+        td { padding: 14px 16px; border-bottom: 1px solid var(--border); font-size: 13px; }
+        
+        /* Email link styling */
+        .email-link { color: var(--primary); text-decoration: none; font-size: 11px; display: block; margin-top: 4px; }
+        .email-link:hover { text-decoration: underline; }
+
+        .btn-open { background: linear-gradient(180deg, #45c85b 0%, #2ea043 100%); color: white; border: 1px solid #2ea043; padding: 8px 13px; border-radius: 9px; cursor: pointer; font-weight: 700; letter-spacing: 0.01em; box-shadow: 0 2px 8px rgba(46, 160, 67, 0.28); transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease; position: relative; z-index: 3; }
+        .btn-open:hover { filter: brightness(1.04); box-shadow: 0 4px 14px rgba(46, 160, 67, 0.35); transform: translateY(-1px); }
+        .btn-open:active { transform: translateY(1px); box-shadow: inset 0 2px 6px rgba(0,0,0,0.28); }
+
+        #modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); backdrop-filter: blur(6px); justify-content: center; align-items: center; z-index: 9999; }
+        .sales-card { background: var(--surface); width: 100%; max-width: 900px; max-height: 90vh; padding: 30px 28px 34px; border-radius: 20px; border: 1px solid var(--primary); position: relative; overflow-y: auto; box-sizing: border-box; }
+        .close-btn { position: absolute; top: 16px; right: 18px; cursor: pointer; font-size: 28px; color: var(--text-dim); }
+        .card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px 40px; margin-top: 25px; }
+        @media (max-width: 900px) {
+            .card-grid { grid-template-columns: 1fr; }
+            .header-section { flex-direction: column; align-items: flex-start; }
+            .header-actions { width: 100%; flex-wrap: wrap; white-space: normal; overflow-x: visible; }
+            .header-search-group { width: 100%; }
+            .search-box { width: 100%; }
+        }
+        @media (max-width: 600px) {
+            .sales-card { padding: 24px 18px 24px; }
+            .close-btn { top: 12px; right: 14px; font-size: 26px; }
+        }
+        .section-h { color: var(--primary); font-size: 12px; font-weight: bold; text-transform: uppercase; margin-bottom: 15px; border-bottom: 1px solid var(--border); padding-bottom: 5px;}
+        .data-point { margin-bottom: 12px; }
+        .data-label { font-size: 11px; color: var(--text-dim); display: block; }
+        .data-value { font-size: 14px; font-weight: 500; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+<div class="container">
+
+    <div id="dropZone" style="display:none;">
+        <h1 style="margin:0">Mapa De Vendas Luís Alves</h1>
+        <p style="font-size: 1.2rem; margin-top: 15px;">Clique aqui para carregar dados da API</p>
+    </div>
+
+    <div id="dashboardUI" style="display:block;">
+        <div class="header-section">
+            <h1 style="margin:0;">Mapa De Vendas Luís Alves</h1>
+            <div class="header-actions">
+                <div class="header-search-group">
+                    <input type="text" id="searchInput" class="search-box" placeholder="Pesquisar cliente, matrícula...">
+                    <button id="clearFilters" class="btn-open" type="button">Limpar</button>
+                </div>
+                <button id="openSalesButton" class="btn-open" type="button">Vendas em Aberto (0)</button>
+                <button id="toggleViewButton" class="btn-open" type="button" onclick="toggleView()">Comissões</button>
+                <button id="exportCsv" class="btn-open" type="button">Exportar</button>
+            </div>
+        </div>
+
+        <div class="chart-card" style="position:relative;">
+            <div style="position:absolute;top:16px;left:32px;z-index:2;display:flex;gap:18px;align-items:center;">
+                <span style="display:flex;align-items:center;gap:6px;font-size:16px;color:#c9d1d9;"><span style="width:28px;height:16px;border-radius:4px;background:#f78166;display:inline-block;"></span> Faturação Total (€)</span>
+                <span style="display:flex;align-items:center;gap:6px;font-size:16px;color:#c9d1d9;"><span style="width:28px;height:16px;border-radius:4px;background:#58a6ff;display:inline-block;"></span> Qtd. Viaturas</span>
+            </div>
+            <!-- Chart view toggle -->
+            <div id="chartViewToggle" style="position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:8px;">
+                <select id="viewModeSelect" class="modal-input" style="width:auto;min-width:90px;padding:4px 12px;font-size:15px;">
+                    <option value="mensal">Mensal</option>
+                    <option value="anual">Anual</option>
+                </select>
+            </div>
+            <canvas id="salesChart"></canvas>
+                    <script>
+                    // Chart view mode: 'mensal' or 'anual'
+                    let chartViewMode = 'mensal';
+                    document.addEventListener('DOMContentLoaded', function() {
+                        const viewModeSelect = document.getElementById('viewModeSelect');
+                        if (viewModeSelect) {
+                            viewModeSelect.addEventListener('change', function() {
+                                chartViewMode = this.value;
+                                updateChart(masterData);
+                            });
+                        }
+                    });
+                    </script>
+            <input type="range" id="monthScroll" min="0" max="0" value="0" style="width:100%;margin-top:10px;position:absolute;left:0;bottom:0;z-index:3;">
+        </div>
+
+        <div class="table-wrapper-btn-row" style="display: flex; justify-content: flex-end; margin: 18px 0 10px 0;">
+            <button id="addVendaButton" class="btn-open" type="button" onclick="openCard(null, true)">Adicionar Venda</button>
+        </div>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Mês</th>
+                        <th>Cliente / Email</th>
+                        <th>Telemóvel</th>
+                        <th>Viatura</th>
+                        <th>Matrícula</th>
+                        <th id="tableValueHeader">Valor</th>
+                        <th>Ação</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div id="modal">
+    <div class="sales-card">
+        <span class="close-btn" onclick="closeModal()">&times;</span>
+        <h2 id="cardHeader"></h2>
+        <div style="display:flex; gap:10px; flex-wrap: wrap; margin-bottom:16px;">
+            <button id="editCardButton" class="btn-open" type="button" onclick="startEditCard()">Editar</button>
+            <button id="saveCardButton" class="btn-open" type="button" onclick="saveCard()" style="display:none;">Salvar</button>
+            <button id="cancelEditButton" class="btn-open" type="button" onclick="cancelEdit()" style="display:none;">Cancelar</button>
+            <button id="deleteCardButton" class="btn-open" type="button" style="background:#ff4d4f;display:none;" onclick="deleteCard()">Apagar</button>
+        </div>
+        <div class="card-grid">
+            <div>
+                <div class="section-h">Cliente</div>
+                <div id="mNome" class="data-point"><span class="data-label">Nome</span><span class="data-value"></span></div>
+                <div id="mNif" class="data-point"><span class="data-label">NIF</span><span class="data-value"></span></div>
+                <div id="mTel1" class="data-point"><span class="data-label">Telemóvel 1</span><span class="data-value"></span></div>
+                <div id="mTel2" class="data-point"><span class="data-label">Telemóvel 2</span><span class="data-value"></span></div>
+                <div id="mEmail" class="data-point"><span class="data-label">Email</span><span class="data-value"></span></div>
+                <div id="mMes" class="data-point"><span class="data-label">Mês</span><span class="data-value"></span></div>
+                <div id="mObs" class="data-point"><span class="data-label">Observações</span><span class="data-value"></span></div>
+            </div>
+            <div>
+                <div class="section-h">Viatura</div>
+                <div id="mModelo" class="data-point"><span class="data-label">Modelo</span><span class="data-value"></span></div>
+                <div id="mDataEncomenda" class="data-point"><span class="data-label">Data Encomenda</span><span class="data-value"></span></div>
+                <div id="mCar" class="data-point"><span class="data-label">Car</span><span class="data-value"></span></div>
+                <div id="mChassi" class="data-point"><span class="data-label">Chassi</span><span class="data-value"></span></div>
+                <div id="mMatricula" class="data-point"><span class="data-label">Matrícula</span><span class="data-value"></span></div>
+                <div id="mDataMatricula" class="data-point"><span class="data-label">Data de Matrícula</span><span class="data-value"></span></div>
+                <div id="mDataEntrega" class="data-point"><span class="data-label">Data Entrega</span><span class="data-value"></span></div>
+                <div id="mComissao" class="data-point"><span class="data-label">Comissão</span><span class="data-value"></span></div>
+                <div id="mContratoServicos" class="data-point"><span class="data-label">Contrato Serviços</span><span class="data-value"></span></div>
+            </div>
+            <div>
+                <div class="section-h">Pagamento</div>
+                <div id="mValorVenda" class="data-point"><span class="data-label">Valor Venda</span><span class="data-value"></span></div>
+                <div id="mPagamento" class="data-point"><span class="data-label">Pagamento</span><span class="data-value"></span></div>
+                <div id="mFinanceira" class="data-point"><span class="data-label">Financeira</span><span class="data-value"></span></div>
+                <div id="mValorFinanciado" class="data-point"><span class="data-label">Valor Financiado</span><span class="data-value"></span></div>
+                <div id="mPeriodo" class="data-point"><span class="data-label">Período</span><span class="data-value"></span></div>
+                <div id="mMensalidade" class="data-point"><span class="data-label">Mensalidade</span><span class="data-value"></span></div>
+                <div id="mTaxa" class="data-point"><span class="data-label">Taxa</span><span class="data-value"></span></div>
+            </div>
+            <div>
+                <div class="section-h">Retoma</div>
+                <div id="mRetomaMarcaModelo" class="data-point"><span class="data-label">Marca/Modelo</span><span class="data-value"></span></div>
+                <div id="mRetomaMatricula" class="data-point"><span class="data-label">Matrícula</span><span class="data-value"></span></div>
+                <div id="mRetomaValor" class="data-point"><span class="data-label">Valor</span><span class="data-value"></span></div>
+                <div id="mRetomaDataAvaliacao" class="data-point"><span class="data-label">Data Avaliação</span><span class="data-value"></span></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+        // Helper: Convert yyyy-MM-dd to 'Mês Ano' in Portuguese
+        function getMesFromDataEntrega(dateStr) {
+            if (!dateStr || typeof dateStr !== 'string') return '';
+            // Accepts yyyy-MM-dd
+            const meses = [
+                'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+                'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+            ];
+            let year, month;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+                [year, month] = dateStr.split('-');
+                month = parseInt(month, 10);
+            } else if (/^\d{2}[\/\-]\d{2}[\/\-]\d{4}$/.test(dateStr)) {
+                // Accepts dd/MM/yyyy or dd-MM-yyyy
+                let [day, m, y] = dateStr.split(/[\/\-]/);
+                year = y;
+                month = parseInt(m, 10);
+            } else {
+                return '';
+            }
+            if (!year || !month || month < 1 || month > 12) return '';
+            return meses[month - 1] + ' ' + year;
+        }
+    console.log("JS LOADED");
+    let masterData = [];
+    let displayedData = [];
+    let commissionMode = false;
+    let currentCardIndex = null;
+    let isEditing = false;
+    let isNewRecord = false;
+    let selectedMonth = null;
+    let showOpenSalesOnly = false;
+    let myChart = null;
+    Chart.register(ChartDataLabels);
+
+    function hasBlankMes(row) {
+        return !row || row.Mes === null || row.Mes === undefined || String(row.Mes).trim() === '';
+    }
+
+    function updateOpenSalesButton() {
+        const openSalesBtn = document.getElementById('openSalesButton');
+        if (!openSalesBtn) return;
+        const openCount = masterData.filter(hasBlankMes).length;
+        openSalesBtn.innerText = `Vendas em Aberto (${openCount})`;
+        if (showOpenSalesOnly) {
+            openSalesBtn.style.background = '#f78166';
+            openSalesBtn.style.border = '1px solid #ffb3a7';
+            openSalesBtn.style.boxShadow = 'inset 0 2px 6px rgba(0, 0, 0, 0.35)';
+            openSalesBtn.style.transform = 'translateY(1px)';
+        } else {
+            openSalesBtn.style.background = '';
+            openSalesBtn.style.border = '';
+            openSalesBtn.style.boxShadow = '';
+            openSalesBtn.style.transform = '';
+        }
+    }
+
+    // Chart window variables
+    let chartWindowStart = 0;
+    const CHART_WINDOW_SIZE = 12;
+
+    // Load data from API on page load
+    async function loadDataFromAPI(searchTerm = "") {
+        try {
+            let url = '/api/vendas';
+            if (searchTerm && searchTerm.trim() !== "") {
+                url = `/api/vendas/search?q=${encodeURIComponent(searchTerm)}`;
+            }
+            const response = await fetch(url);
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            const result = await response.json();
+            if (result.success) {
+                masterData = result.data;
+                displayedData = result.data;
+                updateOpenSalesButton();
+                // Set scroll bar to end by default
+                const stats = {};
+                masterData.forEach(row => {
+                    if (hasBlankMes(row)) return;
+                    const fullDate = (row.Mes || 'Unknown').split(' ');
+                    const mName = fullDate[0];
+                    const year = fullDate[1] || "2026";
+                    const key = row.Mes;
+                    if (!stats[key]) {
+                        stats[key] = {
+                            sortKey: (parseInt(year) * 100) + (monthOrder[mName] || 0)
+                        };
+                    }
+                });
+                const sortedLabels = Object.keys(stats).sort((a, b) => stats[a].sortKey - stats[b].sortKey);
+                const totalMonths = sortedLabels.length;
+                chartWindowStart = Math.max(0, totalMonths - CHART_WINDOW_SIZE);
+                document.getElementById('dropZone').style.display = 'none';
+                document.getElementById('dashboardUI').style.display = 'block';
+                applyFilters(true); // true = skip search fetch
+            } else {
+                throw new Error(result.error);
+            }
+        } catch (error) {
+            console.error('Error loading data from API:', error);
+            alert('Error loading data from API. Make sure you opened this page through the Flask server at http://127.0.0.1:5000.');
+        }
+    }
+
+    // Save data to API
+    async function saveDataToAPI(data, isNew = false) {
+        try {
+            const url = isNew ? '/api/vendas' : `/api/vendas/${currentCardIndex}`;
+            const method = isNew ? 'POST' : 'PUT';
+            
+            const response = await fetch(url, {
+                method: method,
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(data)
+            });
+            
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            
+            const result = await response.json();
+            if (result.success) {
+                // Reload data to reflect changes
+                await loadDataFromAPI();
+                return true;
+            } else {
+                throw new Error(result.error);
+            }
+        } catch (error) {
+            console.error('Error saving data to API:', error);
+            alert('Error saving data to API: ' + error.message);
+            return false;
+        }
+    }
+
+    // Load data on page load
+    window.addEventListener('load', () => loadDataFromAPI());
+    // Only call loadDataFromAPI() on page load or reload, never with a search term
+    const monthOrder = {
+        "Janeiro": 1, "Fevereiro": 2, "Março": 3, "Abril": 4, "Maio": 5, "Junho": 6,
+        "Julho": 7, "Agosto": 8, "Setembro": 9, "Outubro": 10, "Novembro": 11, "Dezembro": 12
+    };
+
+    let fileHandle = null;
+
+    dropZone.addEventListener('click', async () => {
+        await loadDataFromAPI();
+    });
+
+    function handleData(data) {
+        masterData = data;
+        displayedData = data;
+        document.getElementById('dropZone').style.display = 'none';
+        document.getElementById('dashboardUI').style.display = 'block';
+        applyFilters();
+    }
+
+    function parseNumber(val) {
+        if (val === null || val === undefined || String(val).trim() === '') return NaN;
+        const num = parseFloat(String(val).replace(',', '.').replace(/[^\d.-]/g, ''));
+        return Number.isFinite(num) ? num : NaN;
+    }
+
+    function cleanValue(val) {
+        const num = parseNumber(val);
+        return Number.isFinite(num) ? num : 0;
+    }
+
+    function formatNumber(val) {
+        const num = parseNumber(val);
+        return Number.isFinite(num) ? num.toLocaleString('pt-PT') : '';
+    }
+
+    function formatEuro(val) {
+        const num = parseNumber(val);
+        return Number.isFinite(num)
+            ? num.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '€'
+            : '';
+    }
+
+    function formatTaxa(val) {
+        const num = parseNumber(val);
+        return Number.isFinite(num)
+            ? (num * 100).toFixed(2) + '%'
+            : '';
+    }
+
+    const cardFieldMap = [
+        { id: 'mNome', key: 'Cliente_Nome' },
+        { id: 'mNif', key: 'Nif' },
+        { id: 'mTel1', key: 'Telemovel_1' },
+        { id: 'mTel2', key: 'Telemovel_2' },
+        { id: 'mEmail', key: 'Email' },
+        { id: 'mMes', key: 'Mes' },
+        { id: 'mObs', key: 'Obs' },
+        { id: 'mModelo', key: 'Modelo' },
+        { id: 'mDataEncomenda', key: 'Data_Encomenda' },
+        { id: 'mCar', key: 'Car' },
+        { id: 'mChassi', key: 'Chassi' },
+        { id: 'mMatricula', key: 'Matricula' },
+        { id: 'mDataMatricula', key: 'Data_de_Matricula' },
+        { id: 'mDataEntrega', key: 'Data_Entrega' },
+        { id: 'mComissao', key: 'Comissao' },
+        { id: 'mContratoServicos', key: 'Contrato_Servicos' },
+        { id: 'mValorVenda', key: 'Valor_Venda' },
+        { id: 'mPagamento', key: 'Pagamento' },
+        { id: 'mFinanceira', key: 'Financeira' },
+        { id: 'mValorFinanciado', key: 'Valor_Financiado' },
+        { id: 'mPeriodo', key: 'Periodo' },
+        { id: 'mMensalidade', key: 'Mensalidade' },
+        { id: 'mTaxa', key: 'Taxa' },
+        { id: 'mRetomaMarcaModelo', key: 'Retoma_Marca_Modelo' },
+        { id: 'mRetomaMatricula', key: 'Retoma_Matricula' },
+        { id: 'mRetomaValor', key: 'Retoma_Valor' },
+        { id: 'mRetomaDataAvaliacao', key: 'Retoma_Data_Avaliacao' }
+    ];
+
+    // Card field order for export
+    const cardFieldOrder = [
+        // Cliente
+        'Cliente_Nome', 'Nif', 'Telemovel_1', 'Telemovel_2', 'Email', 'Mes',
+        // Viatura
+        'Modelo', 'Data_Encomenda', 'Car', 'Chassi', 'Matricula', 'Data_de_Matricula', 'Data_Entrega', 'Comissao', 'Contrato_Servicos',
+        // Pagamento
+        'Valor_Venda', 'Pagamento', 'Financeira', 'Valor_Financiado', 'Periodo', 'Mensalidade', 'Taxa',
+        // Retoma
+        'Retoma_Marca_Modelo', 'Retoma_Matricula', 'Retoma_Valor', 'Retoma_Data_Avaliacao'
+    ];
+
+    // If skipSearchFetch is true, do not reload from API (used after loadDataFromAPI)
+
+    // Search handler: uses backend API for search
+    async function applyFilters() {
+        const term = document.getElementById('searchInput').value.trim();
+        let filtered = [];
+        // Always use backend search, even for empty string
+        let url = '/api/vendas/search?q=' + encodeURIComponent(term);
+        console.log('[SEARCH] Fetching:', url);
+        try {
+            const resp = await fetch(url);
+            const result = await resp.json();
+            console.log('[SEARCH] Response:', result);
+            if (result.success) {
+                filtered = result.data;
+            } else {
+                filtered = [];
+            }
+        } catch (e) {
+            console.error('[SEARCH] Error:', e);
+            filtered = [];
+        }
+        // Month/open-sales filters (client-side)
+        if (showOpenSalesOnly) {
+            filtered = filtered.filter(hasBlankMes);
+        } else if (selectedMonth) {
+            filtered = filtered.filter(row => String(row.Mes || '').startsWith(selectedMonth));
+        }
+        // Sort by MES (newest to oldest)
+        filtered = filtered.slice().sort((a, b) => {
+            const [ma, ya] = String(a.Mes || '').split(' ');
+            const [mb, yb] = String(b.Mes || '').split(' ');
+            const yaNum = parseInt(ya) || 0;
+            const ybNum = parseInt(yb) || 0;
+            const maNum = monthOrder[ma] || 0;
+            const mbNum = monthOrder[mb] || 0;
+            if (yaNum !== ybNum) return ybNum - yaNum;
+            return mbNum - maNum;
+        });
+        renderTable(filtered);
+        updateChart(filtered);
+    }
+// Ensure only one searchInput handler exists
+document.addEventListener('DOMContentLoaded', function() {
+    document.getElementById('searchInput').addEventListener('input', applyFilters);
+});
+
+    function setCardButtons(editing) {
+        document.getElementById('editCardButton').style.display = editing ? 'none' : 'inline-flex';
+        const saveBtn = document.getElementById('saveCardButton');
+        saveBtn.style.display = editing ? 'inline-flex' : 'none';
+        saveBtn.disabled = false;
+        saveBtn.style.pointerEvents = 'auto';
+        document.getElementById('cancelEditButton').style.display = editing ? 'inline-flex' : 'none';
+        // Show delete button only if not editing and not a new record
+        document.getElementById('deleteCardButton').style.display = (!editing && !isNewRecord) ? 'inline-flex' : 'none';
+        isEditing = editing;
+    }
+
+    function updateCardFields(item, editing = false) {
+        // List of fields that are dates
+        const dateFields = [
+            'Data_Encomenda',
+            'Data_de_Matricula',
+            'Data_Entrega',
+            'Retoma_Data_Avaliacao'
+        ];
+        const meses = [
+            'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+            'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+        ];
+        cardFieldMap.forEach(field => {
+            const container = document.querySelector(`#${field.id} .data-value`);
+            const value = item[field.key] || '';
+            if (editing) {
+                if (field.key === 'Mes') {
+                    // Split value into month and year
+                    let mes = '', ano = '';
+                    if (typeof value === 'string' && value.trim() !== '') {
+                        const parts = value.split(' ');
+                        mes = parts[0] || '';
+                        ano = parts[1] || '';
+                    }
+                    let mesOptions = meses.map(m => `<option value="${m}"${m === mes ? ' selected' : ''}>${m}</option>`).join('');
+                    // Default year: current year or value
+                    const currentYear = new Date().getFullYear();
+                    let yearVal = ano || currentYear;
+                    container.innerHTML = `
+                        <select class="modal-input" data-field="Mes_Month">
+                            <option value=""${!mes ? ' selected' : ''}>Sem mês</option>
+                            ${mesOptions}
+                        </select>
+                        <input class="modal-input" data-field="Mes_Year" type="number" min="2000" max="2100" value="${yearVal}" style="width:90px;display:inline-block;">
+                    `;
+                } else if (field.key === 'Obs') {
+                    container.innerHTML = `<textarea class="modal-input" data-field="Obs" rows="3" style="resize:vertical;min-height:60px;max-height:120px;">${String(value).replace(/"/g, '&quot;')}</textarea>`;
+                } else if (dateFields.includes(field.key)) {
+                    // Try to convert value to yyyy-MM-dd for input type="date"
+                    let dateVal = '';
+                    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                        dateVal = value;
+                    } else if (/^\d{2}[\/\-]\d{2}[\/\-]\d{4}$/.test(value)) {
+                        let [day, month, year] = value.split(/[\/\-]/);
+                        if (day && month && year) dateVal = `${year}-${month.padStart(2,'0')}-${day.padStart(2,'0')}`;
+                    }
+                    container.innerHTML = `<input class="modal-input" type="date" data-field="${field.key}" value="${dateVal}" autocomplete="off">`;
+                } else {
+                    container.innerHTML = `<input class="modal-input" data-field="${field.key}" value="${String(value).replace(/"/g, '&quot;')}" autocomplete="off">`;
+                }
+            } else {
+                if (field.key === 'Comissao' || field.key === 'Valor_Venda' || field.key === 'Valor_Financiado' || field.key === 'Mensalidade' || field.key === 'Retoma_Valor') {
+                    container.innerText = formatEuro(value);
+                } else if (field.key === 'Periodo' || field.key === 'Car' || field.key === 'Nif') {
+                    container.innerText = formatNumber(value);
+                } else if (field.key === 'Taxa') {
+                    container.innerText = formatTaxa(value);
+                } else {
+                    container.innerText = value;
+                }
+            }
+        });
+        // Open calendar on focus for all date fields
+        if (editing) {
+            dateFields.forEach(dateKey => {
+                const dateInput = document.querySelector(`input[data-field="${dateKey}"]`);
+                if (dateInput) {
+                    dateInput.addEventListener('focus', function(e) {
+                        this.showPicker && this.showPicker();
+                    });
+                }
+            });
+        }
+    }
+
+    function startEditCard() {
+        if (currentCardIndex === null && !isNewRecord) return;
+        setCardButtons(true);
+        const item = isNewRecord ? {} : masterData[currentCardIndex];
+        updateCardFields(item, true);
+    }
+
+
+    function cancelEdit() {
+        if (!isEditing) return;
+        if (isNewRecord) {
+            closeModal();
+        } else {
+            setCardButtons(false);
+            updateCardFields(masterData[currentCardIndex], false);
+        }
+    }
+
+    // Delete card function
+    async function deleteCard() {
+        if (isNewRecord || currentCardIndex === null) return;
+        if (!confirm('Tem a certeza que deseja apagar este registro?')) return;
+        try {
+            const response = await fetch(`/api/vendas/${currentCardIndex}`, { method: 'DELETE' });
+            if (!response.ok) throw new Error('Erro ao apagar registro');
+            await loadDataFromAPI();
+            closeModal();
+            alert('Registro apagado com sucesso!');
+        } catch (err) {
+            alert('Erro ao apagar registro.');
+        }
+    }
+
+    async function saveCard() {
+        const item = isNewRecord ? {} : masterData[currentCardIndex];
+
+        cardFieldMap.forEach(field => {
+            if (field.key === 'Mes') {
+                const mesMonth = document.querySelector('#mMes .data-value select[data-field="Mes_Month"]');
+                const mesYear = document.querySelector('#mMes .data-value input[data-field="Mes_Year"]');
+                if (mesMonth && mesYear) {
+                    item.Mes = mesMonth.value ? (mesMonth.value + ' ' + mesYear.value) : '';
+                }
+            } else if (field.key === 'Obs') {
+                const textarea = document.querySelector(`#${field.id} .data-value textarea[data-field="Obs"]`);
+                if (textarea) item[field.key] = textarea.value;
+            } else {
+                const input = document.querySelector(`#${field.id} .data-value input`);
+                if (input) item[field.key] = input.value;
+            }
+        });
+
+        // Save to API
+        const success = await saveDataToAPI(item, isNewRecord);
+        if (success) {
+            setCardButtons(false);
+            updateCardFields(item, false);
+            if (isNewRecord) {
+                isNewRecord = false;
+                currentCardIndex = null;
+                await loadDataFromAPI();
+                closeModal();
+            } else {
+                await loadDataFromAPI();
+            }
+            alert('Record saved! Changes are persisted to the file.');
+        }
+    }
+
+    function renderTable(data) {
+        // Use the unique ID field to match displayedData to masterData
+        displayedData = data.map(row => {
+            const masterIdx = masterData.findIndex(r => r.ID === row.ID);
+            return { ...row, _masterIdx: masterIdx };
+        });
+        const body = document.getElementById('tableBody');
+        body.innerHTML = displayedData.map((row, index) => {
+            const val = cleanValue(commissionMode ? row.Comissao : (row.Valor_Vend || row.Valor_Venda));
+            const email = row.Email || '';
+            return `
+                <tr>
+                    <td style="color:var(--text-dim)">${row.Mes || ''}</td>
+                    <td>
+                        <div style="font-weight:600">${row.Cliente_Nome || ''}</div>
+                        ${email ? `<a href="mailto:${email}" class="email-link">${email}</a>` : ''}
+                    </td>
+                    <td>${row.Telemovel_1 || ''}</td>
+                    <td>${row.Modelo || ''}</td>
+                    <td><code style="color:var(--primary)">${row.Matricula || ''}</code></td>
+                    <td style="color:var(--accent); font-weight:bold;">${val.toLocaleString('pt-PT')}€</td>
+                    <td><button class="btn-open ver-card-btn" data-index="${index}" data-master-idx="${row._masterIdx}" data-id="${row.ID}">Ver Ficha</button></td>
+                </tr>
+            `;
+        }).join('');
+
+        // Add event listeners for Ver Card buttons
+        const buttons = body.querySelectorAll('.ver-card-btn');
+        buttons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const id = btn.getAttribute('data-id');
+                const masterIdx = masterData.findIndex(r => r.ID === id);
+                openCard(null, false, masterIdx); // Always use masterIdx, ignore idx
+            });
+        });
+}
+
+    function updateChart(data) {
+
+        const ctx = document.getElementById('salesChart').getContext('2d');
+        const chartRows = data.filter(row => !hasBlankMes(row));
+        let stats = {};
+        let sortedLabels = [];
+        let counts = [];
+        let sums = [];
+        if (chartViewMode === 'anual') {
+            // Aggregate by year
+            chartRows.forEach(row => {
+                const fullDate = (row.Mes || 'Unknown').split(' ');
+                const year = fullDate[1] || "2026";
+                const value = cleanValue(commissionMode ? row.Comissao : (row.Valor_Vend || row.Valor_Venda));
+                if (!stats[year]) {
+                    stats[year] = { count: 0, sum: 0, sortKey: parseInt(year) };
+                }
+                stats[year].count += 1;
+                stats[year].sum += value;
+            });
+            sortedLabels = Object.keys(stats).sort((a, b) => stats[a].sortKey - stats[b].sortKey);
+            counts = sortedLabels.map(l => stats[l].count);
+            sums = sortedLabels.map(l => stats[l].sum);
+        } else {
+            // Aggregate by month-year
+            chartRows.forEach(row => {
+                const fullDate = (row.Mes || 'Unknown').split(' ');
+                const mName = fullDate[0];
+                const year = fullDate[1] || "2026";
+                const key = row.Mes;
+                const value = cleanValue(commissionMode ? row.Comissao : (row.Valor_Vend || row.Valor_Venda));
+                if (!stats[key]) {
+                    stats[key] = {
+                        count: 0,
+                        sum: 0,
+                        sortKey: (parseInt(year) * 100) + (monthOrder[mName] || 0)
+                    };
+                }
+                stats[key].count += 1;
+                stats[key].sum += value;
+            });
+            sortedLabels = Object.keys(stats).sort((a, b) => stats[a].sortKey - stats[b].sortKey);
+            counts = sortedLabels.map(l => stats[l].count);
+            sums = sortedLabels.map(l => stats[l].sum);
+        }
+
+        // Window logic (handle <12 months)
+        let windowLabels, windowCounts, windowSums;
+        if (chartViewMode === 'anual') {
+            windowLabels = sortedLabels;
+            windowCounts = counts;
+            windowSums = sums;
+        } else {
+            const totalMonths = sortedLabels.length;
+            let windowStart = chartWindowStart;
+            let windowSize = CHART_WINDOW_SIZE;
+            if (totalMonths <= CHART_WINDOW_SIZE) {
+                windowStart = 0;
+                windowSize = totalMonths;
+            } else if (windowStart > totalMonths - windowSize) {
+                windowStart = Math.max(0, totalMonths - windowSize);
+            }
+            windowLabels = sortedLabels.slice(windowStart, windowStart + windowSize);
+            windowCounts = counts.slice(windowStart, windowStart + windowSize);
+            windowSums = sums.slice(windowStart, windowStart + windowSize);
+        }
+
+        // Set canvas size for window
+        const canvas = document.getElementById('salesChart');
+        canvas.width = Math.max(1200, windowLabels.length * 100);
+        canvas.height = 400;
+
+        if(myChart) myChart.destroy();
+        const chartData = {
+            labels: windowLabels,
+            datasets: []
+        };
+        if (commissionMode) {
+            chartData.datasets.push({
+                type: 'bar',
+                label: 'Comissões (€)',
+                data: windowSums,
+                backgroundColor: windowLabels.map(label => label === selectedMonth ? '#ff6b6b' : '#f78166'),
+                borderRadius: 4,
+                datalabels: { color: '#ffffff', anchor: 'end', align: 'bottom', formatter: (v) => v.toLocaleString('pt-PT') + '€' },
+                yAxisID: 'y'
+            });
+        } else {
+            chartData.datasets.push({
+                type: 'line',
+                label: 'Faturação Total (€)',
+                data: windowSums,
+                borderColor: '#f78166',
+                backgroundColor: '#f78166',
+                yAxisID: 'ySum',
+                tension: 0.3,
+                pointRadius: 6,
+                order: 1,
+                datalabels: { color: '#f78166', align: 'top', formatter: (v) => v.toLocaleString('pt-PT') + '€' }
+            });
+            chartData.datasets.push({
+                type: 'bar',
+                label: 'Qtd. Viaturas',
+                data: windowCounts,
+                backgroundColor: windowLabels.map(label => label === selectedMonth ? '#79c0ff' : '#58a6ff'),
+                yAxisID: 'yCount',
+                borderRadius: 4,
+                order: 2,
+                datalabels: { color: '#ffffff', anchor: 'end', align: 'bottom' }
+            });
+        }
+        myChart = new Chart(ctx, {
+            data: chartData,
+            options: {
+                responsive: false, maintainAspectRatio: false,
+                layout: { padding: { left: 60, top: 40 } },
+                onClick: (event, elements, chart) => {
+                    if (elements.length > 0) {
+                        const element = elements[0];
+                        let isBarClicked = false;
+                        if (commissionMode && element.datasetIndex === 0) {
+                            isBarClicked = true;
+                        } else if (!commissionMode && element.datasetIndex === 1) {
+                            isBarClicked = true;
+                        }
+                        if (isBarClicked) {
+                            const index = element.index;
+                            const label = chart.data.labels[index];
+                            selectedMonth = label;
+                            applyFilters();
+                        }
+                    } else {
+                        selectedMonth = null;
+                        applyFilters();
+                    }
+                },
+                scales: commissionMode ? {
+                    y: {
+                        type: 'linear',
+                        position: 'left',
+                        grid: { color: '#30363d' },
+                        ticks: {
+                            color: '#8b949e',
+                            display: true,
+                            callback: value => value.toLocaleString('pt-PT') + '€'
+                        },
+                        display: true
+                    },
+                    x: { ticks: { color: '#8b949e', autoSkip: false, maxRotation: 45, minRotation: 45 } }
+                } : {
+                    yCount: { type: 'linear', position: 'left', grid: { color: '#30363d' }, ticks: { color: '#8b949e', display: true }, display: true },
+                    ySum: { type: 'linear', position: 'right', grid: { display: false }, ticks: {
+                        color: '#8b949e', display: true, callback: value => value.toLocaleString('pt-PT') + '€'
+                    }, display: true },
+                    x: { ticks: { color: '#8b949e', autoSkip: false, maxRotation: 45, minRotation: 45 } }
+                },
+                plugins: {
+                    legend: { display: false },
+                    datalabels: { font: { weight: 'bold', size: 10 }, display: true }
+                }
+            }
+        });
+        // Update scroll bar
+        const monthScroll = document.getElementById('monthScroll');
+        if (monthScroll) {
+            if (chartViewMode === 'anual') {
+                monthScroll.style.display = 'none';
+            } else {
+                const totalMonths = sortedLabels.length;
+                monthScroll.max = Math.max(0, totalMonths - CHART_WINDOW_SIZE);
+                monthScroll.value = chartWindowStart;
+                monthScroll.style.display = totalMonths > CHART_WINDOW_SIZE ? 'block' : 'none';
+            }
+        }
+    }
+
+    // Listen for scroll bar changes
+    document.addEventListener('DOMContentLoaded', function() {
+        const monthScroll = document.getElementById('monthScroll');
+        if (monthScroll) {
+            monthScroll.addEventListener('input', function() {
+                chartWindowStart = parseInt(this.value);
+                updateChart(masterData);
+            });
+        }
+    });
+
+    function toggleView() {
+        commissionMode = !commissionMode;
+        const button = document.getElementById('toggleViewButton');
+        button.innerText = commissionMode ? 'Vendas' : 'Comissões';
+        document.getElementById('tableValueHeader').innerText = commissionMode ? 'Comissão' : 'Valor';
+        document.getElementById('exportCsv').innerText = 'Exportar';
+        applyFilters();
+    }
+
+    function closeModal() { document.getElementById('modal').style.display = 'none'; }
+    
+
+    document.getElementById('clearFilters').addEventListener('click', () => {
+        document.getElementById('searchInput').value = '';
+        selectedMonth = null;
+        showOpenSalesOnly = false;
+        updateOpenSalesButton();
+        applyFilters();
+    });
+
+    document.getElementById('openSalesButton').addEventListener('click', () => {
+        showOpenSalesOnly = !showOpenSalesOnly;
+        if (showOpenSalesOnly) {
+            selectedMonth = null;
+        }
+        updateOpenSalesButton();
+        applyFilters();
+    });
+
+
+    // Export displayedData as Excel file using SheetJS
+    document.getElementById('exportCsv').addEventListener('click', async () => {
+        if (!displayedData.length) return;
+        let allKeys;
+        if (commissionMode) {
+            allKeys = ['Mes', 'Modelo', 'Matricula', 'Cliente_Nome', 'Comissao'];
+        } else {
+            // Use card field order first, then add any remaining fields
+            const extraKeys = Object.keys(displayedData[0]).filter(k => !k.startsWith('_') && !cardFieldOrder.includes(k));
+            allKeys = [...cardFieldOrder, ...extraKeys];
+        }
+        const exportData = displayedData.map(row => {
+            const obj = {};
+            allKeys.forEach(key => {
+                if (key === 'Comissao' || key === 'Valor_Venda' || key === 'Valor_Financiado' || key === 'Mensalidade' || key === 'Retoma_Valor') {
+                    obj[key] = formatEuro(row[key]);
+                } else if (key === 'Periodo' || key === 'Car' || key === 'Nif') {
+                    obj[key] = formatNumber(row[key]);
+                } else if (key === 'Taxa') {
+                    obj[key] = formatTaxa(row[key]);
+                } else {
+                    obj[key] = row[key] || '';
+                }
+            });
+            return obj;
+        });
+        // Dynamically load SheetJS if not present
+        if (typeof XLSX === 'undefined') {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+            script.onload = () => exportToExcel(exportData, allKeys);
+            document.body.appendChild(script);
+        } else {
+            exportToExcel(exportData, allKeys);
+        }
+    });
+
+    function exportToExcel(data, headers) {
+        const ws = XLSX.utils.json_to_sheet(data, { header: headers });
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, commissionMode ? 'Comissões' : 'Vendas');
+        const filename = commissionMode ? 'comissoes_export.xlsx' : 'vendas_export.xlsx';
+        XLSX.writeFile(wb, filename);
+    }
+
+    function openCard(idx, newRecord = false, masterIdx = null) {
+    closeModal(); // Ensure any open modal is closed first
+    if (newRecord) {
+        currentCardIndex = null;
+        isNewRecord = true;
+    } else {
+        // Use the master index for updates
+        currentCardIndex = typeof masterIdx === 'number' && masterIdx >= 0 ? masterIdx : displayedData[idx]._masterIdx;
+        isNewRecord = false;
+    }
+    let item;
+    if (newRecord) {
+        // Generate a new unique ID for the new card
+        item = { ID: crypto.randomUUID() };
+    } else {
+        item = masterData[currentCardIndex];
+    }
+    document.getElementById('cardHeader').innerText = newRecord ? 'Nova Venda' : (item.Cliente_Nome || 'Detalhes');
+    setCardButtons(newRecord);
+    updateCardFields(item, newRecord);
+    document.getElementById('modal').style.display = 'flex';
+}
+</script>
+</body>
+</html>

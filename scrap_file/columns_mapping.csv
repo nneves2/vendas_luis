@@ -1,0 +1,46 @@
+Unified_Column,vendas_1810_2110,vendas_2111_2507,vendas_2508_today,Notes/Mapping_Suggestion
+Mes,Mes,Mes,Mes,Month
+VP,VP,VP,VP,
+VU,VU,VU,,VU (Unidades Usadas)
+VCL,,,VCL,VCL (Veículos Comerciais Ligeiros)
+VO,VO,VO,VO,
+Cliente_Nome,Cliente_Nome,Cliente_Nome,Cliente_Nome,
+Telefone_1,Telefone_1,Telefone_1,,
+Telefone_2,Telefone_2,Telefone_2,,
+Telemovel_1,,,Telemovel_1,
+Telemovel_2,,,Telemovel_2,
+Email,Email,Email,Email,
+Interlocutor,Interlocutor,Interlocutor,,Only in first two files
+Aniversario,Aniversario,Aniversario,,Only in first two files
+Chassi,Chassi,Chassi,Chassi,
+Matricula,Matricula,Matricula,Matricula,
+Retoma_Matricula,Retoma_Matricula,Retoma_Matricula,Retoma_Matricula,
+Pagamento,Pagamento,Pagamento,Pagamento,
+Financeira,Financeira,Financeira,Financeira,
+Valor_Venda,Valor_Venda,Valor_Venda,Valor_Venda,
+Valor_Financiado,Valor_Financiado,Valor_Financiado,Valor_Financiado,
+Taxa,Taxa,Taxa,Taxa,
+Periodo,Periodo,Periodo,Periodo,
+Retoma,Retoma,Retoma,,Only in first two files
+Retoma_Valor,Retoma_Valor,Retoma_Valor,Retoma_Valor,
+Entrega,Entrega,Entrega,,Only in first two files
+Data_Entrega,,,Data_Entrega,Only in vendas_2508_today
+Obs,Obs,Obs,,Only in first two files
+Comissao,Comissao,Comissao,Comissao,
+Marca_Modelo,Marca_Modelo,Marca_Modelo,,
+Modelo,,,Modelo,Only in vendas_2508_today
+Tipo_Cliente,Tipo_Cliente,Tipo_Cliente,,Only in first two files
+Atividade,Atividade,Atividade,,Only in first two files
+Car,Car,Car,Car,
+Nif,Nif,Nif,Nif,
+Sinal,Sinal,Sinal,,Only in first two files
+Comissao_Extra,Comissao_Extra,Comissao_Extra,,Only in first two files
+Data_Venda,Data_Venda,Data_Venda,,Only in first two files
+Data_Encomenda,,,Data_Encomenda,Only in vendas_2508_today
+Desconto_Perc,Desconto_Perc,Desconto_Perc,,Only in first two files
+Kms,,Kms,,Only in vendas_2111_2507
+Mensalidade,,,Mensalidade,Only in vendas_2508_today
+Contrato_Servicos,,,Contrato_Servicos,Only in vendas_2508_today
+Retoma_Marca_Modelo,,,Retoma_Marca_Modelo,Only in vendas_2508_today
+Data_de_Matricula,,,Data_de_Matricula,Only in vendas_2508_today
+Retoma_Data_Avaliacao,,,Retoma_Data_Avaliacao,Only in vendas_2508_today
