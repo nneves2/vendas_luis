@@ -98,7 +98,7 @@ function fromIsoDate(iso) {
 
 function units(row, cat = 'Total') {
     if (cat !== 'Total') return n0(row[cat]);
-    return CATS.reduce((s, c) => s + n0(row[c]), 0);
+    return 1;  // Total: one sale card = one unit (VP/VU/VCL/VO are not unit types and may be empty)
 }
 function hasCat(row, cat) { return cat === 'Total' || n0(row[cat]) > 0; }
 function metricValue(row, metric, cat) {
