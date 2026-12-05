@@ -177,7 +177,8 @@
             if (!docs) throw new Error('Nenhum ficheiro escolhido.');
             const vendas = docs.find(d => name(d) === 'vendas.csv') || docs.find(d => /venda/i.test(name(d)));
             if (!vendas) throw new Error('Escolha pelo menos o ficheiro vendas.csv.');
-            const folderId = vendas[P.Document.PARENT_ID] || '';
+            // the phone Picker often leaves out the parent folder: ask Drive (vendas.csv is granted now)
+            const folderId = vendas[P.Document.PARENT_ID] || await this._parentOf(vendas[P.Document.ID]);
             let obj = docs.find(d => name(d) === 'objetivos.csv');
             this.saved.files = { 'vendas.csv': { id: vendas[P.Document.ID] } };
             this.saved.folderId = folderId;
@@ -186,11 +187,12 @@
             //    so look for one already granted in that folder, else ask for it inside the same folder.
             //    Without this, the first saved target would create a second objetivos.csv there.
             let objId = obj ? obj[P.Document.ID] : await this._grantedInFolder('objetivos.csv', folderId);
-            if (!objId && folderId) {
-                const more = await this._picker(P, this._token(), 'Agora escolha objetivos.csv (Cancelar se ainda não existe)', [
-                    this._csvView(P, 'Pasta das vendas').setParent(folderId),
-                ], false);
-                obj = (more || []).find(d => name(d) === 'objetivos.csv') || (more || [])[0];
+            if (!objId) {
+                const views = folderId
+                    ? [this._csvView(P, 'Pasta das vendas').setParent(folderId)]
+                    : [this._csvView(P, 'O meu disco').setParent('root'), this._csvView(P, 'Partilhados comigo').setOwnedByMe(false)];
+                const more = await this._picker(P, this._token(), 'Agora escolha objetivos.csv (Cancelar se ainda não existe)', views, false);
+                obj = (more || []).find(d => name(d) === 'objetivos.csv') || (more || []).find(d => /objetiv/i.test(name(d)));
                 if (obj) objId = obj[P.Document.ID];
             }
             if (objId) this.saved.files['objetivos.csv'] = { id: objId };
@@ -204,8 +206,7 @@
             const v = new P.DocsView(P.ViewId.DOCS)
                 .setIncludeFolders(true)
                 .setSelectFolderEnabled(false)
-                .setMode(P.DocsViewMode.LIST)
-                .setMimeTypes('text/csv,application/vnd.ms-excel,text/plain');
+                .setMode(P.DocsViewMode.LIST);   // no type filter: Drive may tag a .csv as text, Excel or binary
             if (v.setLabel) v.setLabel(label);
             return v;
         }
@@ -230,6 +231,13 @@
                     .build()
                     .setVisible(true);
             });
+        }
+
+        async _parentOf(id) {
+            try {
+                const r = await this._fetch(`${API}/files/${id}?fields=parents&supportsAllDrives=true`);
+                return r.ok ? ((await r.json()).parents || [])[0] || '' : '';
+            } catch { return ''; }
         }
 
         /** Id of a file with this name in the folder that the app can already open, or '' */
