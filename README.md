@@ -44,6 +44,11 @@ If Google Drive creates conflict copies (`vendas (1).csv`), the app shows a warn
 | `api.py` | local server: stores records in the CSVs, serves `web/` |
 | `web/` | the whole UI and all the calculations (index.html, app.js, style.css) |
 | `web/storage.js` | storage layer: `LocalServerStore` (PC, via api.py) or `FileStore` + a file backend (phone: Google Drive). Same CSV rules as api.py |
+| `web/drive.js` | Google Drive backend: sign-in (drive.file scope), Google Picker, read/overwrite files in place, daily "keep forever" versions |
+| `web/config.js` | Google Cloud client ID / API key / project number (not secrets) |
+| `web/env.js` | `VENDAS_MODE`: `'drive'` when hosted; api.py answers `'local'` instead |
+| `web/manifest.webmanifest`, `web/sw.js` | installable phone app (PWA) and offline app shell |
+| `netlify.toml` | hosting of `web/` for the phone (no data there) |
 | `instructions.txt` | setup guide for the end user (Portuguese): Drive folder, PC app, phone |
 | `tools/repair_data.py` | fixes garbled accents / spaces in an existing `vendas.csv` (report-only unless `--apply`) |
 | `vendas.spec` | PyInstaller build |

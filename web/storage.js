@@ -243,8 +243,15 @@ class FileStore {
     }
 
     async getConfig() { return { data_dir: this.backend.name, env_override: false }; }
-    async setConfig() { throw new Error('Escolha a pasta com o botão “Escolher…”.'); }
-    async browse() { return this.backend.pickFolder ? this.backend.pickFolder() : { data_dir: '' }; }
+    async setConfig() { return this.status(); }   // the choice is made in browse()
+    async browse() { return this.backend.pickFiles ? this.backend.pickFiles() : { data_dir: '' }; }
+
+    // sign-in / file choice, when the backend needs it (Google Drive)
+    async setupState() { return this.backend.setupState ? this.backend.setupState() : null; }
+    async setupAction(step) { return this.backend.setupAction(step); }
+    async prepare() { if (this.backend.prepare) await this.backend.prepare(); }
+    get canSignOut() { return !!this.backend.signOut; }
+    signOut() { this.backend.signOut(); }
 }
 
 /** In-memory backend: tests, demos. */
@@ -266,11 +273,9 @@ class MemoryBackend {
 function createStore() {
     const params = new URLSearchParams(location.search);
     if (params.get('backend') === 'memory') return new FileStore(new MemoryBackend(window.__memoryFiles || {}));
-    // PC app: the page is served by api.py on this computer
-    if (['127.0.0.1', 'localhost'].includes(location.hostname)) return new LocalServerStore();
-    // phone / hosted: Google Drive backend (next step)
-    if (window.DriveBackend) return new FileStore(new window.DriveBackend());
-    return new LocalServerStore();
+    // PC app: api.py serves env.js with VENDAS_MODE = 'local'; the hosted copy says 'drive'
+    if (window.VENDAS_MODE === 'local') return new LocalServerStore();
+    return new FileStore(new window.DriveBackend());
 }
 
 window.Storage_ = { Csv, LocalServerStore, FileStore, MemoryBackend, createStore, TABLE_FILES };

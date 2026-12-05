@@ -219,6 +219,17 @@ td.right, th.right { text-align: right; white-space: nowrap; }
 .toast.good { border-left-color: var(--good); }
 .toast.err { border-left-color: var(--critical); }
 
+/* ---------- sign-in gate (phone version) */
+.gate {
+    position: fixed; inset: 0; z-index: 300; background: var(--bg);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.gate-box { max-width: 380px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.gate-box h1 { margin: 0; font-size: 22px; }
+.gate-box p { margin: 0; color: var(--text-dim); line-height: 1.5; }
+.btn.big { padding: 13px 22px; font-size: 15px; border-radius: 10px; }
+.gate-err { color: #ff7b72 !important; font-size: 13px; min-height: 1em; }
+
 @media (max-width: 1100px) {
     .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .obj-layout { grid-template-columns: 1fr; }
@@ -236,4 +247,15 @@ td.right, th.right { text-align: right; white-space: nowrap; }
     table th:nth-child(3), table td:nth-child(3), table th:nth-child(4), table td:nth-child(4),
     table th:nth-child(6), table td:nth-child(6) { display: none; }
     #tab-objetivos table th:nth-child(n), #tab-objetivos table td:nth-child(n) { display: table-cell; }
+    /* phone: dialogs use the whole screen, buttons wrap, bigger touch targets */
+    .modal-backdrop { padding: 0; }
+    .modal, .modal.small { max-width: none; min-height: 100%; border-radius: 0; border: 0; }
+    .modal-head { flex-wrap: wrap; border-radius: 0; padding: 12px 14px; padding-top: max(12px, env(safe-area-inset-top)); }
+    .modal-head h2 { flex-basis: calc(100% - 50px); font-size: 17px; }
+    .modal-body { padding: 16px 14px 40px; }
+    .input, .select, .btn { min-height: 40px; }
+    .input { font-size: 16px; }   /* stops the phone from zooming into fields */
+    .brand span { display: none; }
+    .chart-box { height: 260px; }
+    td, th { padding: 10px 8px; }
 }

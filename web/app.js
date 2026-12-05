@@ -662,7 +662,7 @@ async function saveCard() {
         renderAll();
         toast('Venda guardada.', 'good');
     } catch (e) {
-        toast(e.message, 'err');
+        fail(e);
     } finally {
         $('#saleSave').disabled = false;
     }
@@ -678,7 +678,7 @@ async function deleteCard() {
         closeCard(true);
         renderAll();
         toast('Venda apagada.', 'good');
-    } catch (e) { toast(e.message, 'err'); }
+    } catch (e) { fail(e); }
 }
 
 // ============================================================ objetivos
@@ -774,7 +774,7 @@ async function submitTarget(e) {
         resetTargetForm();
         renderAll();
         toast(id ? 'Objetivo atualizado.' : 'Objetivo criado.', 'good');
-    } catch (err) { toast(err.message, 'err'); }
+    } catch (err) { fail(err); }
 }
 
 async function deleteTarget(id) {
@@ -785,7 +785,7 @@ async function deleteTarget(id) {
         state.versions.objetivos = res.version;
         if (state.editingTargetId === id) resetTargetForm();
         renderAll();
-    } catch (e) { toast(e.message, 'err'); }
+    } catch (e) { fail(e); }
 }
 
 async function copyTargetsFromPreviousYear() {
@@ -804,7 +804,7 @@ async function copyTargetsFromPreviousYear() {
         }
         renderAll();
         toast(`${todo.length} objetivo(s) copiados.`, 'good');
-    } catch (e) { toast(e.message, 'err'); }
+    } catch (e) { fail(e); }
 }
 
 // ============================================================ export
@@ -864,9 +864,12 @@ async function pollStatus() {
             if (state.card) { const r = state.vendas.find(x => x.ID === state.card.id); if (r) { state.card.record = { ...r }; renderCard(); } }
             toast('Dados atualizados com alterações feitas noutro local.');
         }
-    } catch {
+    } catch (e) {
+        if (gateRunning) return;
         $('#syncDot').className = 'dot err';
-        $('#syncPath').textContent = 'Sem ligação ao servidor';
+        $('#syncPath').textContent = e && e.step ? 'Sessão Google terminada — toque aqui'
+            : (store.capabilities.folderPicker === 'drive' ? 'Sem ligação à internet' : 'Sem ligação ao servidor');
+        if (e && e.step && !(state.card && state.card.editing)) ensureReady().then(loadAll).catch(() => {});
     }
 }
 
@@ -880,6 +883,7 @@ async function openSettings() {
     $('#settingsStatus').innerHTML = `<div style="margin-bottom:4px">Ficheiros nesta pasta:</div>` +
         line('vendas.csv', st.files.vendas) + line('objetivos.csv', st.files.objetivos) +
         (cfg.env_override ? '<div style="margin-top:6px">A pasta está definida pela variável de ambiente VENDAS_DATA_DIR.</div>' : '');
+    $('#signOutBtn').classList.toggle('hidden', !store.canSignOut);
     $('#settingsModal').classList.remove('hidden');
 }
 async function saveSettings() {
@@ -941,7 +945,16 @@ function wire() {
     $('#settingsSave').onclick = saveSettings;
     $('#browseBtn').onclick = async () => {
         try { const r = await store.browse(); if (r.data_dir) $('#dataDirInput').value = r.data_dir; }
-        catch (e) { toast(e.message, 'err'); }
+        catch (e) { fail(e); }
+    };
+    $('#signOutBtn').onclick = async () => {
+        if (!confirm('Terminar a sessão Google neste aparelho?')) return;
+        store.signOut();
+        $('#settingsModal').classList.add('hidden');
+        state.vendas = []; state.objetivos = [];
+        renderAll();
+        await ensureReady();
+        await loadAll().catch(fail);
     };
 
     document.addEventListener('keydown', e => {
@@ -968,16 +981,65 @@ function applyHash() {
     if (h.startsWith('venda/') && state.vendas.some(r => r.ID === h.slice(6))) openCard(h.slice(6));
 }
 
+// ============================================================ sign-in gate (phone version)
+const GATE_BUTTON = { login: 'Iniciar sessão com Google', pick: 'Escolher ficheiros no Drive', config: 'Tentar de novo' };
+let gateRunning = null;
+
+/** Shows the gate until the store needs nothing more from the user (sign-in, file choice). */
+function ensureReady() {
+    if (!store.setupState) return Promise.resolve();
+    if (gateRunning) return gateRunning;
+    gateRunning = (async () => {
+        for (;;) {
+            let s;
+            try { s = await store.setupState(); } catch (e) { s = e.step ? { step: e.step, message: e.message } : { step: 'config', message: e.message }; }
+            if (!s) break;
+            $('#gateMsg').textContent = s.message;
+            $('#gateBtn').textContent = GATE_BUTTON[s.step] || 'Continuar';
+            $('#gateErr').textContent = '';
+            $('#gate').classList.remove('hidden');
+            await new Promise(resolve => {
+                $('#gateBtn').onclick = async () => {        // a real tap: Google allows its pop-ups
+                    $('#gateBtn').disabled = true;
+                    try { if (s.step !== 'config') await store.setupAction(s.step); }
+                    catch (e) { $('#gateErr').textContent = e.message; }
+                    $('#gateBtn').disabled = false;
+                    resolve();
+                };
+            });
+        }
+        $('#gate').classList.add('hidden');
+    })().finally(() => { gateRunning = null; });
+    return gateRunning;
+}
+
+/** Error handler for saves/loads: an expired Google session opens the gate (nothing is lost:
+ *  the form stays open, tap Guardar again after signing in). */
+function fail(e) {
+    if (e && e.step) {
+        toast(e.message, 'err');
+        ensureReady().then(loadAll).catch(err => toast(err.message, 'err'));
+        return;
+    }
+    toast(e.message, 'err');
+}
+
 async function init() {
     wire();
     resetTargetForm();
+    if (store.prepare) store.prepare();
     try {
+        await ensureReady();
         lastStatus = await store.status();
         await loadAll();
         applyHash();
     } catch (e) {
-        toast('Erro ao carregar dados: ' + e.message, 'err');
+        fail(e.step ? e : new Error('Erro ao carregar dados: ' + e.message));
     }
     setInterval(pollStatus, POLL_MS);
+    // installable app + offline shell, only for the hosted (phone) version
+    if (window.VENDAS_MODE !== 'local' && 'serviceWorker' in navigator && location.protocol !== 'file:') {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
 }
 init();

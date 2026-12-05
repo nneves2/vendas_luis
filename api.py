@@ -376,6 +376,13 @@ def index():
     return send_from_directory(WEB_DIR, 'index.html')
 
 
+@app.get('/env.js')
+def env_js():
+    """Tells the UI it runs in the PC app (files through this server, not Google Drive)."""
+    return app.response_class("window.VENDAS_MODE = 'local';\n", mimetype='text/javascript',
+                              headers={'Cache-Control': 'no-store'})
+
+
 @app.get('/<path:filename>')
 def static_files(filename):
     return send_from_directory(WEB_DIR, filename)  # only files of the web/ folder

@@ -61,9 +61,25 @@ def draw():
     return img
 
 
+def maskable(art):
+    """Android adaptive icon: full-bleed background, artwork inside the safe zone (80%)."""
+    bg = Image.new('RGBA', (S, S))
+    gd = ImageDraw.Draw(bg)
+    for y in range(S):
+        gd.line([(0, y), (S, y)], fill=lerp((56, 146, 240), (17, 72, 160), y / S) + (255,))
+    inner = int(S * 0.8)
+    small = art.resize((inner, inner), Image.LANCZOS)
+    off = (S - inner) // 2
+    bg.alpha_composite(small, (off, off))
+    return bg
+
+
 def main():
     big = draw()
     big.resize((512, 512), Image.LANCZOS).save(os.path.join(OUT, 'icon.png'))
+    big.resize((512, 512), Image.LANCZOS).save(os.path.join(OUT, 'icon-512.png'))
+    big.resize((192, 192), Image.LANCZOS).save(os.path.join(OUT, 'icon-192.png'))
+    maskable(big).resize((512, 512), Image.LANCZOS).save(os.path.join(OUT, 'icon-maskable-512.png'))
     sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     big.resize((256, 256), Image.LANCZOS).save(os.path.join(OUT, 'icon.ico'), sizes=sizes)
     print('web/icon.ico, web/icon.png')

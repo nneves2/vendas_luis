@@ -64,23 +64,154 @@ Se algo correr mal
   (escreva %APPDATA%\VendasLuis na barra do Explorador). Envie esse ficheiro ao suporte.
 
 
-3. TELEMÓVEL (em preparação)
-----------------------------
-A versão para telemóvel ainda não está disponível. Quando estiver, os passos serão:
+3. TELEMÓVEL ANDROID (em preparação)
+------------------------------------
+A versão para telemóvel ainda não está disponível. Antes disso é preciso fazer uma vez
+a configuração Google Cloud da secção 4. Quando estiver disponível, os passos serão:
 
-1. Abra no telemóvel o endereço da aplicação (será enviado):
-     - Android: no Chrome
-     - iPhone:  no Safari (obrigatório no iPhone)
-2. Inicie sessão com a MESMA conta Google onde está a pasta Vendas e autorize o acesso.
+Requisitos: telemóvel Android com o Google Chrome atualizado e a MESMA conta Google
+onde está a pasta Vendas (de preferência já adicionada ao telemóvel).
+
+1. Abra o Chrome no telemóvel e vá ao endereço da aplicação (será enviado).
+2. Toque em "Iniciar sessão com Google" e escolha a conta onde está a pasta Vendas.
+3. Se aparecer "A Google não validou esta app": toque em "Avançadas" >
+   "Aceder a Mapa de Vendas (não seguro)". É normal: a aplicação é privada e só é
+   usada por si. Depois toque em "Continuar" / "Permitir".
    A aplicação só tem acesso aos ficheiros que escolher, não ao resto do seu Drive.
-3. Escolha a pasta Vendas (ou os ficheiros vendas.csv e objetivos.csv).
-4. Instale no ecrã principal:
-     - Android: menu ⋮ > "Adicionar ao ecrã principal" / "Instalar aplicação"
-     - iPhone:  botão Partilhar > "Adicionar ao ecrã principal"
-   Fica com o ícone do carro, como uma aplicação normal.
+4. Escolha a pasta Vendas no seletor do Google Drive que aparece.
+5. Instale no ecrã principal: menu ⋮ (canto superior direito) >
+   "Instalar aplicação" ou "Adicionar ao ecrã principal" > "Instalar".
+   Fica com o ícone do carro no ecrã principal e abre em ecrã inteiro,
+   como uma aplicação normal.
+
+Se o seletor do Drive não funcionar bem no telemóvel: abra o mesmo endereço no Chrome
+do computador, inicie sessão com a mesma conta e escolha lá os dois ficheiros.
+Depois, no telemóvel, basta iniciar sessão: os ficheiros são encontrados sozinhos.
+
+Trocar de ficheiros ou de conta: toque no nome da pasta no topo > "Escolher…"
+(outros ficheiros) ou "Terminar sessão Google".
 
 Bom saber
 - De vez em quando a aplicação pode pedir para iniciar sessão no Google outra vez.
 - Computador e telemóvel usam os mesmos ficheiros: o que gravar num aparece no outro
   (no computador, após o Google Drive sincronizar - normalmente poucos segundos).
 - Evite editar a MESMA venda no computador e no telemóvel ao mesmo tempo.
+- Para gravar é preciso internet no telemóvel.
+
+
+4. CONFIGURAÇÃO GOOGLE CLOUD (uma vez, feita por quem prepara a aplicação)
+--------------------------------------------------------------------------
+Serve para a aplicação do telemóvel poder abrir os ficheiros no Google Drive.
+É gratuito. Demora cerca de 15 minutos. Os nomes dos menus podem aparecer em
+português ou inglês; aqui estão os dois.
+
+Use de preferência a conta Google do utilizador (a mesma da pasta Vendas).
+Se usar outra conta, no passo D adicione o Gmail do utilizador como utilizador de teste.
+
+A. Criar o projeto
+   1. Abra https://console.cloud.google.com e inicie sessão.
+   2. No topo, clique no seletor de projetos > "Novo projeto" (New project).
+   3. Nome: Mapa de Vendas > "Criar" (Create). Confirme que fica selecionado no topo.
+
+B. Ativar as APIs
+   1. Menu ☰ > "APIs e serviços" (APIs & Services) > "Biblioteca" (Library).
+   2. Procure "Google Drive API" > abra > "Ativar" (Enable).
+   3. Volte à Biblioteca, procure "Google Picker API" > "Ativar" (Enable).
+
+C. Ecrã de consentimento (o que aparece ao iniciar sessão)
+   1. Menu ☰ > "Google Auth Platform" (ou "APIs e serviços" > "Ecrã de consentimento
+      OAuth") > "Começar" (Get started).
+   2. Nome da app: Mapa de Vendas. Email de apoio: o seu email. > Seguinte.
+   3. Público (Audience): "Externo" (External) > Seguinte.
+   4. Email de contacto: o seu email > Seguinte > aceite a política > "Criar".
+
+D. Utilizador de teste
+   1. Em "Google Auth Platform" > "Público" (Audience) > "Utilizadores de teste"
+      (Test users) > "Adicionar utilizadores" (Add users).
+   2. Escreva o Gmail do utilizador (o da pasta Vendas) > Guardar.
+
+E. Permissão de acesso aos ficheiros
+   1. "Google Auth Platform" > "Acesso a dados" (Data access) >
+      "Adicionar ou remover âmbitos" (Add or remove scopes).
+   2. Procure e marque:  .../auth/drive.file
+      ("Ver, editar, criar e eliminar apenas os ficheiros do Google Drive que usa com esta app")
+   3. "Atualizar" (Update) > "Guardar" (Save).
+   Este âmbito não precisa de verificação pela Google: a app só vê os ficheiros
+   que o utilizador escolher.
+
+F. Cliente OAuth (o "ID de cliente")
+   1. "Google Auth Platform" > "Clientes" (Clients) > "Criar cliente" (Create client).
+   2. Tipo de aplicação: "Aplicação Web" (Web application). Nome: Mapa de Vendas Web.
+   3. "Origens JavaScript autorizadas" (Authorized JavaScript origins) > "Adicionar URI":
+         http://localhost:8080          (para testes no computador)
+      O endereço final da aplicação (ex.: https://mapa-vendas.netlify.app) é
+      acrescentado aqui mais tarde, quando estiver publicado.
+      Não é preciso preencher "URIs de redirecionamento".
+   4. "Criar" (Create). Copie o "ID de cliente" (Client ID), que termina em
+      .apps.googleusercontent.com
+
+G. Chave de API (para o seletor de pastas do Drive)
+   1. "APIs e serviços" > "Credenciais" (Credentials) > "Criar credenciais" >
+      "Chave de API" (API key). Copie a chave.
+   2. Clique na chave para a editar:
+        - Restrições de aplicações: "Websites" (Websites) > adicione
+              http://localhost:8080/*
+          (e mais tarde o endereço final, ex.: https://mapa-vendas.netlify.app/*)
+        - Restrições de API: "Restringir chave" > marque "Google Picker API".
+      > Guardar.
+
+H. Número do projeto
+   Menu ☰ > "IAM e administração" > "Definições" (Settings) > copie o
+   "Número do projeto" (Project number), só algarismos.
+
+I. Enviar ao programador estes três valores:
+      - ID de cliente   (…apps.googleusercontent.com)
+      - Chave de API
+      - Número do projeto
+   Não são palavras-passe (ficam visíveis no código da página), mas estão
+   limitados ao endereço da aplicação pelas restrições dos passos F e G.
+
+   O programador coloca-os no ficheiro web/config.js.
+
+J. Depois de tudo testado (opcional)
+   "Google Auth Platform" > "Público" (Audience) > "Publicar app" (Publish app).
+   Apesar do nome, isto NÃO publica nada: a app não aparece em nenhuma loja nem
+   pesquisa, continua privada. Só muda o estado de "Em teste" para "Em produção".
+   Efeito prático: "Em teste" a Google pede para iniciar sessão de novo a cada
+   7 dias; "Em produção" deixa de pedir. Com o âmbito drive.file não é preciso
+   enviar a app para verificação. Se preferir não o fazer, basta iniciar sessão
+   uma vez por semana.
+
+
+5. ENDEREÇO DA APLICAÇÃO NO TELEMÓVEL - NETLIFY (uma vez, feito por quem prepara a aplicação)
+--------------------------------------------------------------------------------------------
+O telemóvel abre a aplicação a partir de um endereço web privado. No Netlify fica
+apenas o código da aplicação (a pasta web do projeto); os dados NUNCA vão para lá:
+ficam no Google Drive do utilizador. É gratuito. O endereço não aparece em lado nenhum
+e, mesmo que alguém o abra, sem a conta Google do utilizador não vê nenhum dado.
+
+A. Criar o site
+   1. Abra https://app.netlify.com e crie conta com "Sign up with GitHub"
+      (a conta GitHub onde está o repositório vendas_luis).
+   2. "Add new project" (ou "Add new site") > "Import an existing project" > "GitHub".
+   3. Autorize o Netlify só no repositório vendas_luis (pode continuar privado).
+   4. Escolha vendas_luis. As definições vêm do ficheiro netlify.toml do projeto
+      (pasta publicada: web, sem comando de build). > "Deploy".
+   5. "Site configuration" (ou "Project configuration") > "Change site name":
+      escolha um nome pouco óbvio, ex.: mapa-vendas-la7. O endereço fica
+      https://mapa-vendas-la7.netlify.app
+
+B. Autorizar esse endereço no Google Cloud (secção 4)
+   1. Passo F: no cliente OAuth, em "Origens JavaScript autorizadas" acrescente
+         https://mapa-vendas-la7.netlify.app        (sem / no fim)
+   2. Passo G: na chave de API, em "Websites" acrescente
+         https://mapa-vendas-la7.netlify.app/*
+   3. Guarde. Pode demorar alguns minutos a fazer efeito.
+
+C. Atualizações
+   Cada alteração enviada para o GitHub (branch main) é publicada sozinha no Netlify
+   em menos de um minuto. No telemóvel, a versão nova aparece ao abrir a aplicação.
+
+D. Testar no computador antes (opcional, para o programador)
+      .venv\Scripts\python -m http.server 8080 --directory web
+   e abrir http://localhost:8080 no Chrome (por isso o passo F inclui esse endereço).
