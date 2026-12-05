@@ -1,0 +1,991 @@
+'use strict';
+/* Mapa de Vendas — front end.
+ * All business logic (parsing, totals, targets) lives here, in the browser, so the
+ * same code can later run in a mobile app that reads the CSVs from Google Drive.
+ * The server only stores records (see api.py). */
+
+// ============================================================ constants
+const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const MESES_CURTO = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const CATS = ['VP', 'VU', 'VCL', 'VO'];
+const METRICS = {
+    unidades: { label: 'Unidades', money: false },
+    faturacao: { label: 'Faturação', money: true },
+    comissao: { label: 'Comissões', money: true },
+};
+const POLL_MS = 15000;
+const NOW = new Date();
+const THIS_YEAR = NOW.getFullYear();
+const THIS_MONTH = NOW.getMonth() + 1;
+
+// ============================================================ state
+const state = {
+    vendas: [],
+    objetivos: [],
+    versions: { vendas: null, objetivos: null },
+    tab: 'vendas',
+    year: THIS_YEAR,
+    metric: 'unidades',
+    cat: 'Total',
+    view: 'mensal',
+    month: null,        // selected month (1-12) in the chart
+    openOnly: false,
+    search: '',
+    card: null,         // { id, editing, isNew, record }
+    editingTargetId: null,
+};
+let chart = null;
+
+// ============================================================ helpers
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function norm(s) {
+    return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+/** "24275.5", "24.275,50 €", "1.0" -> number, or NaN */
+function num(v) {
+    if (v === null || v === undefined) return NaN;
+    let s = String(v).replace(/[€\s %]/g, '');
+    if (!s) return NaN;
+    if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.');
+    else if (s.includes(',')) s = s.replace(',', '.');
+    const n = parseFloat(s);
+    return Number.isFinite(n) ? n : NaN;
+}
+/** Like num(), for what a person types: "24.275" means 24 275 (Portuguese thousands). */
+function numInput(v) {
+    const s = String(v ?? '').replace(/[€\s %]/g, '');
+    if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) return num(s.replace(/\./g, ''));
+    return num(s);
+}
+const n0 = v => { const n = num(v); return Number.isFinite(n) ? n : 0; };
+function fmtNum(n, dec = 0) {
+    return Number.isFinite(n) ? n.toLocaleString('pt-PT', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : '';
+}
+function fmtEuro(n, dec = 0) { return Number.isFinite(n) ? fmtNum(n, dec) + ' €' : ''; }
+function fmtMetric(n, metric) { return METRICS[metric].money ? fmtEuro(n) : fmtNum(n, n % 1 ? 1 : 0); }
+/** Taxa is stored as a fraction (0.069); old rows may hold 6.9 */
+function taxaPct(v) { const n = num(v); return Number.isFinite(n) ? (n > 1 ? n : n * 100) : NaN; }
+
+/** "Abril 2026" -> {y: 2026, m: 4}, or null */
+function parseMes(s) {
+    const match = /^\s*(\S+)\s+(\d{4})\s*$/.exec(String(s || ''));
+    if (!match) return null;
+    const m = MESES.findIndex(x => norm(x) === norm(match[1])) + 1;
+    return m ? { y: +match[2], m } : null;
+}
+const mesLabel = (y, m) => `${MESES[m - 1]} ${y}`;
+
+/** "dd/mm/yyyy" or "yyyy-mm-dd" -> "yyyy-mm-dd" (for <input type=date>) */
+function toIsoDate(v) {
+    const s = String(v || '').trim();
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return '';
+}
+/** -> "dd/mm/yyyy" (the format used in the CSV) */
+function fromIsoDate(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+}
+
+function units(row, cat = 'Total') {
+    if (cat !== 'Total') return n0(row[cat]);
+    return CATS.reduce((s, c) => s + n0(row[c]), 0);
+}
+function hasCat(row, cat) { return cat === 'Total' || n0(row[cat]) > 0; }
+function metricValue(row, metric, cat) {
+    if (metric === 'unidades') return units(row, cat);
+    if (!hasCat(row, cat)) return 0;
+    return n0(metric === 'faturacao' ? row.Valor_Venda : row.Comissao);
+}
+const isOpen = row => !parseMes(row.Mes);
+
+function toast(msg, kind = '') {
+    const el = document.createElement('div');
+    el.className = `toast ${kind}`;
+    el.textContent = msg;
+    $('#toasts').appendChild(el);
+    setTimeout(() => el.remove(), kind === 'err' ? 8000 : 3500);
+}
+
+// ============================================================ API
+async function api(path, options = {}) {
+    const res = await fetch('/api/' + path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options,
+        body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+    let data = {};
+    try { data = await res.json(); } catch { /* not JSON */ }
+    if (!res.ok || data.success === false) throw new Error(data.error || `Erro ${res.status}`);
+    return data;
+}
+
+async function loadAll() {
+    const [v, o] = await Promise.all([api('vendas'), api('objetivos')]);
+    state.vendas = v.data;
+    state.objetivos = o.data;
+    state.versions = { vendas: v.version, objetivos: o.version };
+    fillDatalists();
+    renderAll();
+}
+
+// ============================================================ aggregation
+function monthTotals(year, metric, cat) {
+    const arr = new Array(12).fill(0);
+    for (const r of state.vendas) {
+        const p = parseMes(r.Mes);
+        if (p && p.y === year) arr[p.m - 1] += metricValue(r, metric, cat);
+    }
+    return arr;
+}
+function yearTotals(metric, cat) {
+    const map = new Map();
+    for (const r of state.vendas) {
+        const p = parseMes(r.Mes);
+        if (p) map.set(p.y, (map.get(p.y) || 0) + metricValue(r, metric, cat));
+    }
+    return map;
+}
+function yearsAvailable() {
+    const ys = new Set([THIS_YEAR]);
+    state.vendas.forEach(r => { const p = parseMes(r.Mes); if (p) ys.add(p.y); });
+    state.objetivos.forEach(o => { const y = +o.Ano; if (y) ys.add(y); });
+    return [...ys].sort((a, b) => a - b);
+}
+
+// ============================================================ targets
+const objCat = o => o.Categoria || 'Total';
+function monthTarget(y, m, metric, cat) {
+    const list = state.objetivos.filter(o => o.Tipo === 'Mensal' && +o.Ano === y && o.Metrica === metric && objCat(o) === cat);
+    const specific = list.find(o => +o.Mes === m);
+    const general = list.find(o => !o.Mes);
+    const t = specific || general;
+    return t ? num(t.Valor) : null;
+}
+function yearTarget(y, metric, cat) {
+    const annual = state.objetivos.find(o => o.Tipo === 'Anual' && +o.Ano === y && o.Metrica === metric && objCat(o) === cat);
+    if (annual) return { value: num(annual.Valor), source: 'anual' };
+    const months = MESES.map((_, i) => monthTarget(y, i + 1, metric, cat));
+    if (months.some(v => v !== null)) return { value: months.reduce((s, v) => s + (v || 0), 0), source: 'mensal' };
+    return null;
+}
+/** Fraction of the year elapsed (for "pace"): 1 for past years, 0 for future */
+function yearElapsed(y) {
+    if (y < THIS_YEAR) return 1;
+    if (y > THIS_YEAR) return 0;
+    const start = new Date(y, 0, 1), end = new Date(y + 1, 0, 1);
+    return (NOW - start) / (end - start);
+}
+
+// ============================================================ rendering: shell
+function renderAll() {
+    renderYearSelects();
+    renderSyncChip();
+    if (state.tab === 'vendas') {
+        renderKpis();
+        renderChart();
+        renderTable();
+    } else {
+        renderTargets();
+    }
+}
+
+function renderYearSelects() {
+    const years = yearsAvailable();
+    if (!years.includes(state.year)) years.push(state.year), years.sort((a, b) => a - b);
+    $$('.yearSelect').forEach(sel => {
+        sel.innerHTML = years.slice().reverse().map(y => `<option value="${y}"${y === state.year ? ' selected' : ''}>${y}</option>`).join('');
+    });
+}
+
+function setYear(y) {
+    state.year = y;
+    state.month = null;
+    renderAll();
+}
+
+// ============================================================ rendering: KPIs
+function progressBar(value, target, pace = null) {
+    if (!target) return '';
+    const pct = Math.max(0, Math.min(100, value / target * 100));
+    const paceMark = pace !== null ? `<i class="pace" style="left:${Math.min(100, pace * 100)}%" title="Ritmo esperado"></i>` : '';
+    return `<div class="progress"><span class="${value >= target ? 'good' : ''}" style="width:${pct}%"></span>${paceMark}</div>`;
+}
+
+function renderKpis() {
+    const { year: y, metric, cat } = state;
+    const M = METRICS[metric];
+    const catTxt = cat === 'Total' ? '' : ` · ${cat}`;
+    const months = monthTotals(y, metric, cat);
+
+    // Tile 1: month in focus
+    const fm = state.month || (y === THIS_YEAR ? THIS_MONTH : 12);
+    const mVal = months[fm - 1];
+    const mTgt = monthTarget(y, fm, metric, cat);
+    let mSub = '<span class="tile-sub">Sem objetivo definido</span>';
+    if (mTgt) {
+        const left = mTgt - mVal;
+        mSub = `<span class="tile-sub">Objetivo ${fmtMetric(mTgt, metric)} · ${Math.round(mVal / mTgt * 100)}%</span>
+            ${progressBar(mVal, mTgt)}
+            ${left > 0 ? `<span class="status warn">● Faltam ${fmtMetric(left, metric)}</span>` : `<span class="status good">✓ Objetivo atingido</span>`}`;
+    }
+    const t1 = `<div class="tile">
+        <div class="tile-label">${MESES[fm - 1]} ${y} · ${M.label}${catTxt}</div>
+        <div class="tile-value num">${fmtMetric(mVal, metric)}${mTgt ? ` <small>/ ${fmtMetric(mTgt, metric)}</small>` : ''}</div>
+        ${mSub}</div>`;
+
+    // Tile 2: year to date vs annual target, with pace
+    const yVal = months.reduce((a, b) => a + b, 0);
+    const yT = yearTarget(y, metric, cat);
+    let ySub = '<span class="tile-sub">Sem objetivo anual — defina em Objetivos</span>';
+    if (yT && yT.value) {
+        const elapsed = yearElapsed(y);
+        const expected = yT.value * elapsed;
+        const diff = metric === 'unidades' ? Math.round(yVal - expected) : yVal - expected;
+        const paceTxt = elapsed > 0 && elapsed < 1
+            ? (diff >= 0
+                ? `<span class="status good">▲ Acima do ritmo (+${fmtMetric(diff, metric)})</span>`
+                : `<span class="status warn">▼ Abaixo do ritmo (${fmtMetric(diff, metric)})</span>`)
+            : (yVal >= yT.value ? `<span class="status good">✓ Objetivo atingido</span>` : '');
+        ySub = `<span class="tile-sub">Objetivo ${fmtMetric(yT.value, metric)}${yT.source === 'mensal' ? ' (soma mensal)' : ''} · ${Math.round(yVal / yT.value * 100)}%</span>
+            ${progressBar(yVal, yT.value, elapsed > 0 && elapsed < 1 ? elapsed : null)}${paceTxt}`;
+    }
+    const t2 = `<div class="tile">
+        <div class="tile-label">Ano ${y} · ${M.label}${catTxt}</div>
+        <div class="tile-value num">${fmtMetric(yVal, metric)}${yT && yT.value ? ` <small>/ ${fmtMetric(yT.value, metric)}</small>` : ''}</div>
+        ${ySub}</div>`;
+
+    // Tile 3: the year in all three metrics
+    const sum = k => monthTotals(y, k, cat).reduce((a, b) => a + b, 0);
+    const count = state.vendas.filter(r => { const p = parseMes(r.Mes); return p && p.y === y && hasCat(r, cat); }).length;
+    const t3 = `<div class="tile">
+        <div class="tile-label">Resumo ${y}${catTxt}</div>
+        <div class="summary-row"><span class="dim">Vendas (linhas)</span><b class="num">${fmtNum(count)}</b></div>
+        <div class="summary-row"><span class="dim">Unidades</span><b class="num">${fmtNum(sum('unidades'), 0)}</b></div>
+        <div class="summary-row"><span class="dim">Faturação</span><b class="num">${fmtEuro(sum('faturacao'))}</b></div>
+        <div class="summary-row"><span class="dim">Comissões</span><b class="num">${fmtEuro(sum('comissao'))}</b></div>
+        </div>`;
+
+    // Tile 4: open sales
+    const open = state.vendas.filter(isOpen);
+    const t4 = `<div class="tile clickable ${state.openOnly ? 'active' : ''}" id="openTile">
+        <div class="tile-label">Vendas em aberto</div>
+        <div class="tile-value num">${open.length}</div>
+        <span class="tile-sub">Sem mês de venda atribuído (por entregar / faturar).<br>${fmtEuro(open.reduce((s, r) => s + n0(r.Valor_Venda), 0))} em carteira</span>
+        </div>`;
+
+    $('#kpis').innerHTML = t1 + t2 + t3 + t4;
+    $('#openTile').onclick = () => { state.openOnly = !state.openOnly; state.month = null; renderKpis(); renderChart(); renderTable(); };
+}
+
+// ============================================================ rendering: chart
+function renderChart() {
+    const { year: y, metric, cat, view } = state;
+    const M = METRICS[metric];
+    let labels, values, targets, title;
+    if (view === 'anual') {
+        const totals = yearTotals(metric, cat);
+        const years = yearsAvailable();
+        labels = years.map(String);
+        values = years.map(yy => totals.get(yy) || 0);
+        targets = years.map(yy => { const t = yearTarget(yy, metric, cat); return t ? t.value : null; });
+        title = `${M.label} por ano`;
+    } else {
+        labels = MESES_CURTO;
+        values = monthTotals(y, metric, cat);
+        targets = MESES.map((_, i) => monthTarget(y, i + 1, metric, cat));
+        title = `${M.label} por mês · ${y}`;
+    }
+    if (cat !== 'Total') title += ` · ${cat}`;
+    const hasTargets = targets.some(t => t !== null);
+    const selIdx = view === 'anual' ? labels.indexOf(String(y)) : (state.month ? state.month - 1 : -1);
+    const css = getComputedStyle(document.documentElement);
+    const C = k => css.getPropertyValue(k).trim();
+
+    $('#chartTitle').textContent = title;
+    $('#chartLegend').innerHTML = `<span><i class="sw-bar"></i>Realizado</span>${hasTargets ? '<span><i class="sw-target"></i>Objetivo</span>' : ''}`;
+    $('#chartHint').textContent = view === 'anual'
+        ? 'Clique num ano para ver o detalhe mensal.'
+        : 'Clique num mês para filtrar a tabela; clique de novo para limpar.';
+
+    const datasets = [{
+        type: 'bar',
+        label: 'Realizado',
+        data: values,
+        backgroundColor: values.map((_, i) => (i === selIdx ? C('--primary-soft') : C('--primary'))),
+        borderRadius: { topLeft: 4, topRight: 4 },
+        borderSkipped: 'start',
+        maxBarThickness: 46,
+        order: 2,
+    }];
+    if (hasTargets) {
+        // target tick as wide as ~70% of a bar slot, whatever the screen width
+        const tick = ctx => {
+            const area = ctx.chart.chartArea;
+            return area ? Math.max(5, Math.min(view === 'anual' ? 26 : 20, area.width / labels.length * 0.35)) : 12;
+        };
+        datasets.push({
+            type: 'line',
+            label: 'Objetivo',
+            data: targets,
+            showLine: false,
+            pointStyle: 'line',
+            pointRadius: tick,
+            pointHoverRadius: tick,
+            pointBorderWidth: 3,
+            pointHoverBorderWidth: 3,
+            borderColor: C('--text'),
+            backgroundColor: C('--text'),
+            order: 1,
+        });
+    }
+    const fmt = v => fmtMetric(v, metric);
+    // short value printed above each bar ("12", "45,2 k€")
+    const barLabel = v => (M.money
+        ? (Math.abs(v) >= 1000 ? fmtNum(v / 1000, v >= 100000 ? 0 : 1) + ' k€' : fmtNum(v) + ' €')
+        : fmtNum(v, v % 1 ? 1 : 0));
+    const barLabels = {
+        id: 'barLabels',
+        afterDatasetsDraw(c) {
+            const meta = c.getDatasetMeta(0);
+            const { ctx } = c;
+            ctx.save();
+            ctx.font = `600 ${c.width < 600 ? 10 : 12}px 'Segoe UI', system-ui, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            meta.data.forEach((bar, i) => {
+                const v = values[i];
+                if (!v) return;
+                ctx.fillStyle = i === selIdx ? C('--primary-soft') : C('--text');
+                ctx.fillText(barLabel(v), bar.x, bar.y - 4);
+            });
+            ctx.restore();
+        },
+    };
+    const config = {
+        data: { labels, datasets },
+        plugins: [barLabels],
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: { duration: 250 },
+            interaction: { mode: 'index', intersect: false },
+            scales: {
+                x: { grid: { display: false }, ticks: { color: C('--text-dim') }, border: { color: C('--border') } },
+                y: {
+                    beginAtZero: true,
+                    grace: '8%',   // room for the labels above the tallest bar
+                    grid: { color: 'rgba(48,54,61,.6)' },
+                    border: { display: false },
+                    ticks: { color: C('--text-dim'), callback: v => (M.money ? fmtNum(v / 1000) + ' k€' : fmtNum(v)), maxTicksLimit: 6 },
+                },
+            },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    backgroundColor: C('--surface-3'), borderColor: C('--border'), borderWidth: 1,
+                    titleColor: C('--text'), bodyColor: C('--text'), footerColor: C('--text-dim'), padding: 10,
+                    callbacks: {
+                        title: items => (view === 'anual' ? items[0].label : `${MESES[items[0].dataIndex]} ${y}`),
+                        label: item => (item.raw === null ? null : ` ${item.dataset.label}: ${fmt(item.raw)}`),
+                        footer: items => {
+                            const i = items[0].dataIndex;
+                            return targets[i] ? `${Math.round(values[i] / targets[i] * 100)}% do objetivo` : '';
+                        },
+                    },
+                },
+            },
+            onClick: (evt, elements) => {
+                const els = chart.getElementsAtEventForMode(evt, 'index', { intersect: false }, false);
+                if (!els.length) return;
+                const i = els[0].index;
+                if (view === 'anual') {
+                    state.year = +labels[i];
+                    state.view = 'mensal';
+                    state.month = null;
+                    syncSegments();
+                    renderAll();
+                } else {
+                    state.month = state.month === i + 1 ? null : i + 1;
+                    state.openOnly = false;
+                    renderKpis(); renderChart(); renderTable();
+                }
+            },
+            onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+        },
+    };
+    if (chart) chart.destroy();
+    chart = new Chart($('#chart'), config);
+}
+
+// ============================================================ rendering: table
+const SEARCH_FIELDS = ['Cliente_Nome', 'Email', 'Telemovel_1', 'Telemovel_2', 'Nif', 'Modelo', 'Matricula', 'Chassi',
+    'Car', 'Financeira', 'Pagamento', 'Retoma_Matricula', 'Retoma_Marca_Modelo', 'Obs', 'Mes'];
+
+function tableRows() {
+    const term = norm(state.search.trim());
+    let rows = state.vendas;
+    let caption;
+    if (term) {
+        rows = rows.filter(r => SEARCH_FIELDS.some(f => norm(r[f]).includes(term)));
+        caption = `${rows.length} resultado(s) em todos os anos`;
+    } else if (state.openOnly) {
+        rows = rows.filter(isOpen);
+        caption = `${rows.length} venda(s) em aberto`;
+    } else if (state.month) {
+        rows = rows.filter(r => { const p = parseMes(r.Mes); return p && p.y === state.year && p.m === state.month; });
+        caption = `${rows.length} venda(s) em ${mesLabel(state.year, state.month)}`;
+    } else {
+        rows = rows.filter(r => { const p = parseMes(r.Mes); return !p || p.y === state.year; });
+        const open = rows.filter(isOpen).length;
+        caption = `${rows.length - open} venda(s) em ${state.year}` + (open ? ` + ${open} em aberto` : '');
+    }
+    if (state.cat !== 'Total' && !term) {
+        rows = rows.filter(r => hasCat(r, state.cat) || isOpen(r));
+        caption += ` · ${state.cat}`;
+    }
+    const key = r => { const p = parseMes(r.Mes); return p ? p.y * 100 + p.m : 999999; }; // open first
+    rows = rows.slice().sort((a, b) => key(b) - key(a) || norm(a.Cliente_Nome).localeCompare(norm(b.Cliente_Nome)));
+    return { rows, caption };
+}
+
+function renderTable() {
+    const { rows, caption } = tableRows();
+    state.visibleRows = rows;
+    $('#tableCaption').textContent = caption;
+    $('#openCount').textContent = state.vendas.filter(isOpen).length;
+    $('#openChip').classList.toggle('active', state.openOnly);
+    $('#monthChipSlot').innerHTML = state.month && !state.openOnly
+        ? `<button class="chip active" id="monthChip">${esc(mesLabel(state.year, state.month))} <span class="x">×</span></button>` : '';
+    const mc = $('#monthChip');
+    if (mc) mc.onclick = () => { state.month = null; renderKpis(); renderChart(); renderTable(); };
+
+    if (!rows.length) {
+        $('#tbody').innerHTML = `<tr><td colspan="8" class="empty">Sem vendas para mostrar.</td></tr>`;
+        return;
+    }
+    $('#tbody').innerHTML = rows.map(r => {
+        const badges = CATS.filter(c => n0(r[c]) > 0).map(c => `<span class="badge">${c}${n0(r[c]) !== 1 ? '×' + fmtNum(n0(r[c])) : ''}</span>`).join('');
+        return `<tr data-id="${esc(r.ID)}">
+            <td>${isOpen(r) ? '<span class="badge open">Em aberto</span>' : esc(r.Mes)}</td>
+            <td><div class="client">${esc(r.Cliente_Nome)}</div>${r.Email ? `<div class="sub">${esc(r.Email)}</div>` : ''}</td>
+            <td class="num">${esc(r.Telemovel_1)}</td>
+            <td>${esc(r.Modelo)}</td>
+            <td class="plate">${esc(r.Matricula)}</td>
+            <td>${badges}</td>
+            <td class="right num">${fmtEuro(num(r.Valor_Venda))}</td>
+            <td class="right num">${fmtEuro(num(r.Comissao))}</td>
+        </tr>`;
+    }).join('');
+}
+
+// ============================================================ sale card
+const SECTIONS = [
+    { title: 'Cliente', fields: [
+        ['Cliente_Nome', 'Nome', 'text', 'wide'], ['Nif', 'NIF'], ['Tipo_Cliente', 'Tipo de cliente', 'list'],
+        ['Telemovel_1', 'Telemóvel 1', 'tel'], ['Telemovel_2', 'Telemóvel 2', 'tel'],
+        ['Email', 'Email', 'email', 'wide'], ['Atividade', 'Atividade'], ['Aniversario', 'Aniversário', 'date'],
+    ] },
+    { title: 'Venda', fields: [
+        ['Mes', 'Mês da venda', 'mes'], ['_cats', 'Unidades por categoria', 'cats'],
+        ['Valor_Venda', 'Valor da venda', 'money'], ['Comissao', 'Comissão', 'money'],
+        ['Data_Encomenda', 'Data encomenda', 'date'], ['Data_Entrega', 'Data entrega', 'date'],
+        ['Contrato_Servicos', 'Contrato de serviços', 'text', 'wide'], ['Obs', 'Observações', 'textarea', 'wide'],
+    ] },
+    { title: 'Viatura', fields: [
+        ['Modelo', 'Modelo', 'text', 'wide'], ['Car', 'Car nº'], ['Matricula', 'Matrícula'],
+        ['Chassi', 'Chassi'], ['Data_de_Matricula', 'Data de matrícula', 'date'],
+    ] },
+    { title: 'Pagamento', fields: [
+        ['Pagamento', 'Pagamento', 'list'], ['Financeira', 'Financeira', 'list'],
+        ['Valor_Financiado', 'Valor financiado', 'money'], ['Periodo', 'Prazo (meses)', 'int'],
+        ['Mensalidade', 'Mensalidade', 'money'], ['Taxa', 'Taxa (%)', 'percent'],
+    ] },
+    { title: 'Retoma', fields: [
+        ['Retoma_Marca_Modelo', 'Marca / modelo', 'text', 'wide'], ['Retoma_Matricula', 'Matrícula'],
+        ['Retoma_Valor', 'Valor', 'money'], ['Retoma_Data_Avaliacao', 'Data avaliação', 'date'],
+    ] },
+];
+
+function fillDatalists() {
+    for (const key of ['Pagamento', 'Financeira', 'Tipo_Cliente']) {
+        const counts = new Map();
+        state.vendas.forEach(r => { const v = String(r[key] || '').trim(); if (v) counts.set(v.toUpperCase(), (counts.get(v.toUpperCase()) || 0) + 1); });
+        const top = [...counts.entries()].filter(([, c]) => c > 1).sort((a, b) => b[1] - a[1]).map(([v]) => v);
+        $(`#dl-${key}`).innerHTML = top.map(v => `<option value="${esc(v)}">`).join('');
+    }
+}
+
+function viewValue(rec, key, type) {
+    const v = rec[key];
+    switch (type) {
+        case 'money': return esc(fmtEuro(num(v), 2));
+        case 'percent': { const p = taxaPct(v); return Number.isFinite(p) ? fmtNum(p, 2) + '%' : ''; }
+        case 'int': return esc(Number.isFinite(num(v)) ? fmtNum(num(v)) : v);
+        case 'date': { const iso = toIsoDate(v); return esc(iso ? fromIsoDate(iso) : v); }
+        case 'email': return v ? `<a href="mailto:${esc(v)}">${esc(v)}</a>` : '';
+        case 'tel': return v ? `<a href="tel:${esc(String(v).replace(/\s/g, ''))}">${esc(v)}</a>` : '';
+        case 'mes': return isOpen(rec) ? '<span class="badge open">Em aberto</span>' : esc(v);
+        case 'cats': return CATS.filter(c => n0(rec[c]) > 0).map(c => `<span class="badge">${c} ${fmtNum(n0(rec[c]))}</span>`).join('') || '';
+        default: return esc(v);
+    }
+}
+
+function editInput(rec, key, type) {
+    const v = rec[key] ?? '';
+    const attr = `class="input" data-key="${key}"`;
+    switch (type) {
+        case 'money': case 'int': {
+            const n = num(v);
+            return `<input ${attr} inputmode="decimal" value="${esc(Number.isFinite(n) ? String(n).replace('.', ',') : v)}">`;
+        }
+        case 'percent': {
+            const p = taxaPct(v);
+            return `<input ${attr} inputmode="decimal" value="${Number.isFinite(p) ? String(+p.toFixed(4)).replace('.', ',') : ''}">`;
+        }
+        case 'date': return `<input ${attr} type="date" value="${toIsoDate(v)}">`;
+        case 'textarea': return `<textarea ${attr} rows="3">${esc(v)}</textarea>`;
+        case 'list': return `<input ${attr} list="dl-${key}" value="${esc(v)}">`;
+        case 'email': return `<input ${attr} type="email" value="${esc(v)}">`;
+        case 'tel': return `<input ${attr} type="tel" value="${esc(v)}">`;
+        case 'mes': {
+            const p = parseMes(v);
+            const opts = MESES.map((m, i) => `<option value="${i + 1}"${p && p.m === i + 1 ? ' selected' : ''}>${m}</option>`).join('');
+            return `<div class="mes-pair"><select class="input" data-key="Mes_m"><option value="">Em aberto</option>${opts}</select>
+                <input class="input" data-key="Mes_y" type="number" min="2000" max="2100" value="${p ? p.y : THIS_YEAR}"></div>`;
+        }
+        case 'cats':
+            return `<div class="cats">${CATS.map(c => `<label>${c}<input class="input" data-key="${c}" inputmode="decimal" value="${esc(Number.isFinite(num(rec[c])) ? fmtNum(num(rec[c])) : '')}"></label>`).join('')}</div>`;
+        default: return `<input ${attr} value="${esc(v)}">`;
+    }
+}
+
+function renderCard() {
+    const c = state.card;
+    const rec = c.record;
+    $('#saleTitle').textContent = c.isNew ? 'Nova venda' : (rec.Cliente_Nome || 'Venda');
+    $('#saleEdit').classList.toggle('hidden', c.editing);
+    $('#saleDelete').classList.toggle('hidden', c.editing || c.isNew);
+    $('#saleSave').classList.toggle('hidden', !c.editing);
+    $('#saleCancel').classList.toggle('hidden', !c.editing);
+    $('#saleForm').innerHTML = SECTIONS.map(s => `<div class="section"><h3>${s.title}</h3><div class="fields">${
+        s.fields.map(([key, label, type = 'text', size]) => {
+            const body = c.editing ? editInput(rec, key, type) : viewValue(rec, key, type);
+            const empty = !c.editing && !body;
+            return `<div class="f ${size === 'wide' || type === 'cats' ? 'wide' : ''}" data-field="${key}">
+                <label>${label}</label>${c.editing ? body : `<div class="v ${empty ? 'empty-v' : ''}">${empty ? '—' : body}</div>`}</div>`;
+        }).join('')}</div></div>`).join('');
+
+    if (c.editing) {
+        // Delivery date set and no month yet -> suggest the month from it
+        const entrega = $('#saleForm [data-key="Data_Entrega"]');
+        entrega.addEventListener('change', () => {
+            const mSel = $('#saleForm [data-key="Mes_m"]');
+            const iso = entrega.value;
+            if (iso && !mSel.value) {
+                mSel.value = String(+iso.slice(5, 7));
+                $('#saleForm [data-key="Mes_y"]').value = iso.slice(0, 4);
+                toast('Mês da venda preenchido a partir da data de entrega.');
+            }
+        });
+        $$('#saleForm input[type=date]').forEach(i => i.addEventListener('focus', () => i.showPicker && i.showPicker()));
+        const first = $('#saleForm [data-key="Cliente_Nome"]');
+        if (c.isNew && first) first.focus();
+    }
+}
+
+function readCardForm() {
+    const out = {};
+    const types = {};
+    SECTIONS.forEach(s => s.fields.forEach(([key, , type = 'text']) => { types[key] = type; }));
+    $$('#saleForm [data-key]').forEach(el => {
+        const key = el.dataset.key;
+        const raw = el.value.trim();
+        if (key === 'Mes_m' || key === 'Mes_y') return;
+        if (CATS.includes(key)) { const n = num(raw); out[key] = Number.isFinite(n) ? String(n) : ''; return; }
+        switch (types[key]) {
+            case 'money': case 'int': { const n = numInput(raw); out[key] = raw === '' ? '' : (Number.isFinite(n) ? String(n) : raw); break; }
+            case 'percent': { const n = num(raw); out[key] = Number.isFinite(n) ? String(+(n / 100).toFixed(6)) : ''; break; }
+            case 'date': out[key] = fromIsoDate(raw); break;
+            default: out[key] = raw;
+        }
+    });
+    const m = $('#saleForm [data-key="Mes_m"]').value;
+    const y = $('#saleForm [data-key="Mes_y"]').value;
+    out.Mes = m && y ? mesLabel(+y, +m) : '';
+    return out;
+}
+
+function openCard(id, isNew = false) {
+    const record = isNew ? {} : { ...state.vendas.find(r => r.ID === id) };
+    state.card = { id, isNew, editing: isNew, record };
+    renderCard();
+    $('#saleModal').classList.remove('hidden');
+    if (id) history.replaceState(null, '', '#venda/' + encodeURIComponent(id));
+}
+function closeCard(force = false) {
+    if (!force && state.card && state.card.editing && !confirm('Sair sem guardar as alterações?')) return;
+    state.card = null;
+    $('#saleModal').classList.add('hidden');
+    if (location.hash.startsWith('#venda/')) history.replaceState(null, '', location.pathname);
+}
+
+async function saveCard() {
+    const c = state.card;
+    const values = readCardForm();
+    if (!values.Cliente_Nome) {
+        $('#saleForm [data-field="Cliente_Nome"]').classList.add('invalid');
+        toast('Indique o nome do cliente.', 'err');
+        return;
+    }
+    $('#saleSave').disabled = true;
+    try {
+        if (c.isNew) {
+            const res = await api('vendas', { method: 'POST', body: values });
+            state.vendas.push(res.record);
+            state.versions.vendas = res.version;
+            c.record = res.record; c.id = res.record.ID; c.isNew = false;
+        } else {
+            // send only the fields that changed, so edits made by someone else to other fields are kept
+            const original = state.vendas.find(r => r.ID === c.id) || {};
+            const changes = {};
+            for (const [k, v] of Object.entries(values)) if ((original[k] ?? '') !== v) changes[k] = v;
+            if (Object.keys(changes).length) {
+                const res = await api(`vendas/${encodeURIComponent(c.id)}`, { method: 'PUT', body: changes });
+                Object.assign(original, res.record);
+                state.versions.vendas = res.version;
+                c.record = { ...res.record };
+            }
+        }
+        c.editing = false;
+        renderCard();
+        renderAll();
+        toast('Venda guardada.', 'good');
+    } catch (e) {
+        toast(e.message, 'err');
+    } finally {
+        $('#saleSave').disabled = false;
+    }
+}
+
+async function deleteCard() {
+    const c = state.card;
+    if (!confirm(`Apagar a venda de "${c.record.Cliente_Nome || ''}"? Esta ação não pode ser anulada.`)) return;
+    try {
+        const res = await api(`vendas/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+        state.vendas = state.vendas.filter(r => r.ID !== c.id);
+        state.versions.vendas = res.version;
+        closeCard(true);
+        renderAll();
+        toast('Venda apagada.', 'good');
+    } catch (e) { toast(e.message, 'err'); }
+}
+
+// ============================================================ objetivos
+function targetActual(o) {
+    const y = +o.Ano, metric = o.Metrica, cat = objCat(o);
+    const months = monthTotals(y, metric, cat);
+    if (o.Tipo === 'Anual') return { value: months.reduce((a, b) => a + b, 0), label: '' };
+    if (o.Mes) return { value: months[+o.Mes - 1], label: '' };
+    // "every month": compare the average of the months already closed (or all, for past years)
+    const n = y < THIS_YEAR ? 12 : (y === THIS_YEAR ? THIS_MONTH : 0);
+    if (!n) return { value: 0, label: 'média/mês' };
+    return { value: months.slice(0, n).reduce((a, b) => a + b, 0) / n, label: 'média/mês' };
+}
+
+function renderTargets() {
+    const y = state.year;
+    $('#objListTitle').textContent = `Objetivos de ${y}`;
+    const list = state.objetivos.filter(o => +o.Ano === y).sort((a, b) =>
+        (a.Tipo === 'Anual' ? 0 : 1) - (b.Tipo === 'Anual' ? 0 : 1) || (+a.Mes || 0) - (+b.Mes || 0) || a.Metrica.localeCompare(b.Metrica));
+    if (!list.length) {
+        $('#objBody').innerHTML = `<tr><td colspan="7" class="empty">Ainda não há objetivos para ${y}. Crie o primeiro no formulário ao lado.</td></tr>`;
+    } else {
+        $('#objBody').innerHTML = list.map(o => {
+            const target = num(o.Valor);
+            const act = targetActual(o);
+            const pct = target ? act.value / target * 100 : 0;
+            const period = o.Tipo === 'Anual' ? `Ano ${y}` : (o.Mes ? MESES[+o.Mes - 1] : 'Todos os meses');
+            return `<tr>
+                <td><b>${esc(period)}</b><div class="sub">${esc(o.Tipo)}${o.Obs ? ' · ' + esc(o.Obs) : ''}</div></td>
+                <td>${esc(METRICS[o.Metrica]?.label || o.Metrica)}</td>
+                <td>${esc(objCat(o) === 'Total' ? 'Todas' : objCat(o))}</td>
+                <td class="right num">${esc(fmtMetric(target, o.Metrica))}</td>
+                <td class="right num">${esc(fmtMetric(act.value, o.Metrica))}${act.label ? `<div class="sub">${act.label}</div>` : ''}</td>
+                <td class="prog-cell">${progressBar(act.value, target)}<span class="sub num">${Math.round(pct)}%</span></td>
+                <td style="white-space:nowrap;text-align:right">
+                    <button class="btn ghost" data-edit-target="${esc(o.ID)}">Editar</button>
+                    <button class="btn ghost danger" data-del-target="${esc(o.ID)}">Apagar</button></td>
+            </tr>`;
+        }).join('');
+    }
+    if (!state.editingTargetId) $('#objForm [name=Ano]').value = y;
+}
+
+function resetTargetForm() {
+    state.editingTargetId = null;
+    const f = $('#objForm');
+    f.reset();
+    f.Ano.value = state.year;
+    $('#objFormTitle').textContent = 'Novo objetivo';
+    $('#objCancel').classList.add('hidden');
+    toggleMesField();
+}
+function toggleMesField() { $('#objMesField').classList.toggle('hidden', $('#objForm').Tipo.value === 'Anual'); }
+
+function editTarget(id) {
+    const o = state.objetivos.find(x => x.ID === id);
+    if (!o) return;
+    const f = $('#objForm');
+    state.editingTargetId = id;
+    f.Tipo.value = o.Tipo; f.Ano.value = o.Ano; f.Mes.value = o.Mes || '';
+    f.Metrica.value = o.Metrica; f.Categoria.value = objCat(o);
+    f.Valor.value = String(num(o.Valor)).replace('.', ','); f.Obs.value = o.Obs || '';
+    $('#objFormTitle').textContent = 'Editar objetivo';
+    $('#objCancel').classList.remove('hidden');
+    toggleMesField();
+    f.Valor.focus();
+}
+
+async function submitTarget(e) {
+    e.preventDefault();
+    const f = e.target;
+    const value = numInput(f.Valor.value);
+    if (!Number.isFinite(value) || value <= 0) { toast('Indique um objetivo maior que zero.', 'err'); return; }
+    const rec = {
+        Tipo: f.Tipo.value, Ano: String(+f.Ano.value), Mes: f.Tipo.value === 'Anual' ? '' : f.Mes.value,
+        Metrica: f.Metrica.value, Categoria: f.Categoria.value, Valor: String(value), Obs: f.Obs.value.trim(),
+    };
+    // one target per (type, year, month, metric, category): saving again replaces it
+    const same = state.objetivos.find(o => o.ID !== state.editingTargetId && o.Tipo === rec.Tipo && o.Ano === rec.Ano &&
+        (o.Mes || '') === rec.Mes && o.Metrica === rec.Metrica && objCat(o) === rec.Categoria);
+    const id = state.editingTargetId || (same && same.ID);
+    if (same && state.editingTargetId) {
+        toast('Já existe um objetivo igual para esse período. Edite esse em vez deste.', 'err');
+        return;
+    }
+    try {
+        const res = id
+            ? await api(`objetivos/${encodeURIComponent(id)}`, { method: 'PUT', body: rec })
+            : await api('objetivos', { method: 'POST', body: rec });
+        state.objetivos = state.objetivos.filter(o => o.ID !== res.record.ID).concat(res.record);
+        state.versions.objetivos = res.version;
+        state.year = +rec.Ano;
+        resetTargetForm();
+        renderAll();
+        toast(id ? 'Objetivo atualizado.' : 'Objetivo criado.', 'good');
+    } catch (err) { toast(err.message, 'err'); }
+}
+
+async function deleteTarget(id) {
+    if (!confirm('Apagar este objetivo?')) return;
+    try {
+        const res = await api(`objetivos/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        state.objetivos = state.objetivos.filter(o => o.ID !== id);
+        state.versions.objetivos = res.version;
+        if (state.editingTargetId === id) resetTargetForm();
+        renderAll();
+    } catch (e) { toast(e.message, 'err'); }
+}
+
+async function copyTargetsFromPreviousYear() {
+    const y = state.year, prev = state.objetivos.filter(o => +o.Ano === y - 1);
+    if (!prev.length) { toast(`Não há objetivos em ${y - 1} para copiar.`, 'err'); return; }
+    const exists = o => state.objetivos.some(x => +x.Ano === y && x.Tipo === o.Tipo && (x.Mes || '') === (o.Mes || '') && x.Metrica === o.Metrica && objCat(x) === objCat(o));
+    const todo = prev.filter(o => !exists(o));
+    if (!todo.length) { toast(`Os objetivos de ${y - 1} já existem em ${y}.`); return; }
+    if (!confirm(`Copiar ${todo.length} objetivo(s) de ${y - 1} para ${y}?`)) return;
+    try {
+        for (const o of todo) {
+            const { ID, ...rest } = o;
+            const res = await api('objetivos', { method: 'POST', body: { ...rest, Ano: String(y) } });
+            state.objetivos.push(res.record);
+            state.versions.objetivos = res.version;
+        }
+        renderAll();
+        toast(`${todo.length} objetivo(s) copiados.`, 'good');
+    } catch (e) { toast(e.message, 'err'); }
+}
+
+// ============================================================ export
+function exportExcel() {
+    const rows = state.visibleRows || [];
+    if (!rows.length) { toast('Nada para exportar.'); return; }
+    const columns = [];
+    rows.forEach(r => Object.keys(r).forEach(k => { if (k !== 'ID' && !columns.includes(k)) columns.push(k); }));
+    const moneyCols = ['Valor_Venda', 'Comissao', 'Valor_Financiado', 'Mensalidade', 'Retoma_Valor', 'Periodo', ...CATS];
+    const data = rows.map(r => {
+        const o = {};
+        columns.forEach(k => {
+            const n = num(r[k]);
+            o[k] = moneyCols.includes(k) && Number.isFinite(n) ? n : (k === 'Taxa' && Number.isFinite(n) ? taxaPct(r[k]) / 100 : (r[k] ?? ''));
+        });
+        return o;
+    });
+    const run = () => {
+        const ws = XLSX.utils.json_to_sheet(data, { header: columns });
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Vendas');
+        XLSX.writeFile(wb, `vendas_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    };
+    if (window.XLSX) return run();
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    s.onload = run;
+    s.onerror = () => toast('Sem ligação à internet para gerar o Excel.', 'err');
+    document.body.appendChild(s);
+}
+
+// ============================================================ settings & sync
+let lastStatus = null;
+function renderSyncChip() {
+    const st = lastStatus;
+    if (!st) return;
+    const missing = !st.data_dir_exists;
+    const conflicts = st.conflicts.length;
+    $('#syncDot').className = 'dot' + (missing ? ' err' : conflicts ? ' warn' : '');
+    $('#syncPath').textContent = st.data_dir;
+    const banners = [];
+    if (missing) banners.push(`<div class="banner err">A pasta de dados <b>${esc(st.data_dir)}</b> não está acessível (o Google Drive está ligado?). Escolha outra pasta no botão no topo.</div>`);
+    else if (!st.files.vendas.exists) banners.push(`<div class="banner">Não existe <b>vendas.csv</b> nesta pasta. Escolha a pasta certa no topo, ou adicione uma venda para criar o ficheiro.</div>`);
+    if (conflicts) banners.push(`<div class="banner">Foram encontradas cópias em conflito na pasta de dados (${conflicts}): ${st.conflicts.map(esc).join(', ')}. Isto acontece quando duas pessoas gravam ao mesmo tempo — confira se falta alguma venda e depois apague essas cópias.</div>`);
+    $('#banners').innerHTML = banners.join('');
+}
+
+async function pollStatus() {
+    try {
+        const st = await api('status');
+        const changed = lastStatus && (st.data_dir !== lastStatus.data_dir ||
+            st.files.vendas.version !== state.versions.vendas || st.files.objetivos.version !== state.versions.objetivos);
+        lastStatus = st;
+        renderSyncChip();
+        if (changed && !(state.card && state.card.editing)) {
+            await loadAll();
+            if (state.card) { const r = state.vendas.find(x => x.ID === state.card.id); if (r) { state.card.record = { ...r }; renderCard(); } }
+            toast('Dados atualizados com alterações feitas noutro local.');
+        }
+    } catch {
+        $('#syncDot').className = 'dot err';
+        $('#syncPath').textContent = 'Sem ligação ao servidor';
+    }
+}
+
+async function openSettings() {
+    const cfg = await api('config');
+    $('#dataDirInput').value = cfg.data_dir;
+    const st = await api('status');
+    const sep = st.data_dir.includes('/') ? '/' : '\\';
+    const line = (file, info) => `<div>${info.exists ? '✓' : '○'} <code>${esc(st.data_dir + sep + file)}</code> ${info.exists ? '' : '<span class="dim">(será criado ao gravar)</span>'}</div>`;
+    $('#settingsStatus').innerHTML = `<div style="margin-bottom:4px">Ficheiros nesta pasta:</div>` +
+        line('vendas.csv', st.files.vendas) + line('objetivos.csv', st.files.objetivos) +
+        (cfg.env_override ? '<div style="margin-top:6px">A pasta está definida pela variável de ambiente VENDAS_DATA_DIR.</div>' : '');
+    $('#settingsModal').classList.remove('hidden');
+}
+async function saveSettings() {
+    try {
+        lastStatus = await api('config', { method: 'POST', body: { data_dir: $('#dataDirInput').value } });
+        $('#settingsModal').classList.add('hidden');
+        await loadAll();
+        toast('Pasta de dados alterada.', 'good');
+    } catch (e) { $('#settingsStatus').innerHTML = `<span style="color:#ff7b72">${esc(e.message)}</span>`; }
+}
+
+// ============================================================ wiring
+function syncSegments() {
+    $$('#metricSeg button').forEach(b => b.classList.toggle('active', b.dataset.metric === state.metric));
+    $$('#viewSeg button').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
+}
+
+function wire() {
+    $$('.tab').forEach(t => t.onclick = () => { location.hash = t.dataset.tab === 'vendas' ? '' : t.dataset.tab; showTab(t.dataset.tab); });
+    window.addEventListener('hashchange', applyHash);
+    $$('.yearSelect').forEach(s => s.onchange = () => setYear(+s.value));
+    $$('[data-year-step]').forEach(b => b.onclick = () => setYear(state.year + +b.dataset.yearStep));
+    $$('#metricSeg button').forEach(b => b.onclick = () => { state.metric = b.dataset.metric; syncSegments(); renderKpis(); renderChart(); });
+    $$('#viewSeg button').forEach(b => b.onclick = () => { state.view = b.dataset.view; state.month = null; syncSegments(); renderAll(); });
+    $('#catSelect').onchange = e => { state.cat = e.target.value; renderKpis(); renderChart(); renderTable(); };
+
+    let searchTimer;
+    $('#search').oninput = e => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.search = e.target.value; renderTable(); }, 120); };
+    $('#openChip').onclick = () => { state.openOnly = !state.openOnly; state.month = null; renderKpis(); renderChart(); renderTable(); };
+    $('#tbody').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('a')) openCard(tr.dataset.id); };
+    $('#newBtn').onclick = () => openCard(null, true);
+    $('#exportBtn').onclick = exportExcel;
+
+    $('#saleEdit').onclick = () => { state.card.editing = true; renderCard(); };
+    $('#saleCancel').onclick = () => {
+        if (state.card.isNew) return closeCard(true);
+        state.card.editing = false;
+        state.card.record = { ...state.vendas.find(r => r.ID === state.card.id) };
+        renderCard();
+    };
+    $('#saleSave').onclick = saveCard;
+    $('#saleDelete').onclick = deleteCard;
+    $('#saleClose').onclick = () => closeCard();
+    $('#saleModal').onclick = e => { if (e.target.id === 'saleModal') closeCard(); };
+
+    const f = $('#objForm');
+    f.Mes.innerHTML = '<option value="">Todos os meses</option>' + MESES.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
+    f.Tipo.onchange = toggleMesField;
+    f.onsubmit = submitTarget;
+    $('#objCancel').onclick = resetTargetForm;
+    $('#objBody').onclick = e => {
+        const ed = e.target.closest('[data-edit-target]'); if (ed) editTarget(ed.dataset.editTarget);
+        const del = e.target.closest('[data-del-target]'); if (del) deleteTarget(del.dataset.delTarget);
+    };
+    $('#copyTargetsBtn').onclick = copyTargetsFromPreviousYear;
+
+    $('#syncChip').onclick = openSettings;
+    $('#settingsClose').onclick = $('#settingsCancel').onclick = () => $('#settingsModal').classList.add('hidden');
+    $('#settingsSave').onclick = saveSettings;
+    $('#browseBtn').onclick = async () => {
+        try { const r = await api('config/browse', { method: 'POST' }); if (r.data_dir) $('#dataDirInput').value = r.data_dir; }
+        catch (e) { toast(e.message, 'err'); }
+    };
+
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+            if (!$('#settingsModal').classList.contains('hidden')) $('#settingsModal').classList.add('hidden');
+            else if (state.card) closeCard();
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key === 's' && state.card && state.card.editing) { e.preventDefault(); saveCard(); }
+    });
+}
+
+function showTab(tab) {
+    state.tab = tab;
+    $$('.tab').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
+    $('#tab-vendas').classList.toggle('hidden', tab !== 'vendas');
+    $('#tab-objetivos').classList.toggle('hidden', tab !== 'objetivos');
+    renderAll();
+}
+/** #objetivos opens the targets tab; #venda/<ID> opens a sale (shareable link) */
+function applyHash() {
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (h === 'objetivos') return showTab('objetivos');
+    if (state.tab !== 'vendas') showTab('vendas');
+    if (h.startsWith('venda/') && state.vendas.some(r => r.ID === h.slice(6))) openCard(h.slice(6));
+}
+
+async function init() {
+    wire();
+    resetTargetForm();
+    try {
+        lastStatus = await api('status');
+        await loadAll();
+        applyHash();
+    } catch (e) {
+        toast('Erro ao carregar dados: ' + e.message, 'err');
+    }
+    setInterval(pollStatus, POLL_MS);
+}
+init();

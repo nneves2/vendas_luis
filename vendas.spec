@@ -1,16 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
+# Build:  .venv\Scripts\pyinstaller vendas.spec   ->  dist\MapaVendas.exe
+# The web UI (web/) is bundled inside the exe; the CSV files stay in the data folder.
 
+VERSION = '2.0'
 
 a = Analysis(
     ['api.py'],
     pathex=[],
     binaries=[],
-    datas=[('index_new.html', '.')],
+    datas=[('web', 'web')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['pandas', 'numpy', 'matplotlib'],
     noarchive=False,
     optimize=0,
 )
@@ -22,14 +25,15 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='Vendas v1.04',
+    name=f'MapaVendas {VERSION}',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=False,
+    console=False,          # runs in its own window (pywebview); closing it stops the app
+    icon='web/icon.ico',    # drawn by tools/make_icon.py
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

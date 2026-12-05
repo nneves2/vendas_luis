@@ -1,40 +1,52 @@
-# Flask API for Vendas Dashboard
+# Mapa de Vendas
 
-This project provides a Flask API to serve and manage vendas data from a CSV file, with a web dashboard for viewing and editing records.
+Desktop app to record car sales, follow monthly/yearly **targets** and commissions.
+The data lives in plain **CSV files in a folder you choose** (e.g. a Google Drive
+folder), so it can be opened in Excel, shared, and later used by a mobile app.
 
-## Setup
+## Run
 
-1. Install dependencies:
-   ```bash
-   pip install flask flask-cors pandas
-   ```
+```bash
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python api.py            # opens the app window
+.venv\Scripts\python api.py --browser  # or: open it in the browser instead
+```
 
-2. Start the Flask API:
-   ```bash
-   python api.py
-   ```
-   The API will run on http://localhost:5000
+On first run, click the folder chip at the top right and pick the data folder
+(the one with `vendas.csv`). The choice is saved in `%APPDATA%\VendasLuis\config.json`.
+`VENDAS_DATA_DIR` overrides it (handy for testing on a copy).
 
-3. Open `index_new.html` in a web browser to access the dashboard.
+## Build the .exe
 
-## API Endpoints
+```bash
+.venv\Scripts\python -m PyInstaller --noconfirm --clean vendas.spec    # -> dist\MapaVendas 2.0.exe
+```
 
-- `GET /api/vendas` - Retrieve all vendas records
-- `POST /api/vendas` - Add a new venda record
-- `PUT /api/vendas/<index>` - Update a venda record by index
-- `DELETE /api/vendas/<index>` - Delete a venda record by index
+## Data folder
 
-## Features
+| File | Content |
+|---|---|
+| `vendas.csv` | one row per sale (`ID` is a UUID; `Mes` empty = sale still open) |
+| `objetivos.csv` | targets: `Tipo` (Mensal/Anual), `Ano`, `Mes` (1-12, empty = every month), `Metrica` (unidades/faturacao/comissao), `Categoria` (Total/VP/VU/VCL/VO), `Valor` |
+| `backup/` | automatic daily copy before the first change of the day (last 60 kept) |
 
-- View vendas data in a table and chart format
-- Search and filter records
-- Edit existing records
-- Add new records
-- All changes are automatically saved to the CSV file
+Formats: UTF-8 with BOM, comma separator, dates `dd/mm/yyyy`, decimals with a dot,
+`Taxa` as a fraction (0.069 = 6.9%). **Units** = VP + VU + VCL + VO of each row.
 
-## Files
+Rows added directly in Excel get an `ID` automatically the next time the app loads.
+If Google Drive creates conflict copies (`vendas (1).csv`), the app shows a warning.
 
-- `api.py` - Flask API server
-- `index_new.html` - Web dashboard
-- `vendas.csv` - Data file
-- `scrap_2026_new.py` - Data extraction script
+## Project layout
+
+| Path | |
+|---|---|
+| `api.py` | local server: stores records in the CSVs, serves `web/` |
+| `web/` | the whole UI and all the calculations (index.html, app.js, style.css) |
+| `tools/repair_data.py` | fixes garbled accents / spaces in an existing `vendas.csv` (report-only unless `--apply`) |
+| `vendas.spec` | PyInstaller build |
+
+## API
+
+`GET /api/status` · `GET|POST /api/config` · `GET|POST /api/vendas` · `PUT|DELETE /api/vendas/<ID>` ·
+same for `/api/objetivos`.

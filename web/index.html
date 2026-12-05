@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mapa de Vendas · Luís Alves</title>
+    <link rel="icon" href="icon.png">
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+    <div class="brand"><strong>Mapa de Vendas</strong><span>Luís Alves</span></div>
+    <nav class="tabs">
+        <button class="tab active" data-tab="vendas">Vendas</button>
+        <button class="tab" data-tab="objetivos">Objetivos</button>
+    </nav>
+    <div class="spacer"></div>
+    <button class="sync-chip" id="syncChip" title="Pasta de dados — clique para alterar">
+        <span class="dot" id="syncDot"></span><span class="path" id="syncPath">A carregar…</span>
+    </button>
+</header>
+
+<div id="banners"></div>
+
+<main>
+    <!-- ===================== VENDAS ===================== -->
+    <section id="tab-vendas">
+        <div class="toolbar">
+            <div class="year-picker">
+                <button data-year-step="-1" title="Ano anterior">‹</button>
+                <select class="yearSelect"></select>
+                <button data-year-step="1" title="Ano seguinte">›</button>
+            </div>
+            <div class="segmented" id="metricSeg">
+                <button data-metric="unidades" class="active">Unidades</button>
+                <button data-metric="faturacao">Faturação</button>
+                <button data-metric="comissao">Comissões</button>
+            </div>
+            <label class="field-inline">Categoria
+                <select class="select" id="catSelect">
+                    <option value="Total">Todas</option>
+                    <option>VP</option><option>VU</option><option>VCL</option><option>VO</option>
+                </select>
+            </label>
+            <div class="grow"></div>
+            <div class="segmented" id="viewSeg">
+                <button data-view="mensal" class="active">Mensal</button>
+                <button data-view="anual">Anual</button>
+            </div>
+        </div>
+
+        <div class="kpis" id="kpis"></div>
+
+        <div class="card chart-card">
+            <div class="chart-head">
+                <h2 id="chartTitle"></h2>
+                <div class="legend" id="chartLegend"></div>
+            </div>
+            <div class="chart-box"><canvas id="chart" role="img" aria-label="Gráfico de vendas"></canvas></div>
+            <div class="chart-hint" id="chartHint"></div>
+        </div>
+
+        <div class="table-head">
+            <input type="search" id="search" class="input search" placeholder="Pesquisar cliente, matrícula, NIF, chassi…">
+            <button class="chip" id="openChip">Em aberto <span class="num" id="openCount">0</span></button>
+            <span id="monthChipSlot"></span>
+            <span class="caption" id="tableCaption"></span>
+            <div class="grow" style="flex:1"></div>
+            <button class="btn" id="exportBtn">Exportar Excel</button>
+            <button class="btn primary" id="newBtn">+ Nova venda</button>
+        </div>
+        <div class="card table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Mês</th><th>Cliente</th><th>Contacto</th><th>Viatura</th><th>Matrícula</th>
+                        <th>Cat.</th><th class="right">Valor</th><th class="right">Comissão</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ===================== OBJETIVOS ===================== -->
+    <section id="tab-objetivos" class="hidden">
+        <div class="toolbar">
+            <div class="year-picker">
+                <button data-year-step="-1" title="Ano anterior">‹</button>
+                <select class="yearSelect"></select>
+                <button data-year-step="1" title="Ano seguinte">›</button>
+            </div>
+            <div class="grow"></div>
+            <button class="btn" id="copyTargetsBtn">Copiar objetivos do ano anterior</button>
+        </div>
+        <div class="obj-layout">
+            <form class="card obj-form" id="objForm" autocomplete="off">
+                <h2 id="objFormTitle">Novo objetivo</h2>
+                <div class="row2">
+                    <div class="f"><label>Tipo</label>
+                        <select class="input" name="Tipo"><option>Mensal</option><option>Anual</option></select></div>
+                    <div class="f"><label>Ano</label><input class="input" name="Ano" type="number" min="2000" max="2100" required></div>
+                </div>
+                <div class="f" id="objMesField"><label>Mês</label>
+                    <select class="input" name="Mes"></select></div>
+                <div class="row2">
+                    <div class="f"><label>Métrica</label>
+                        <select class="input" name="Metrica">
+                            <option value="unidades">Unidades</option>
+                            <option value="faturacao">Faturação (€)</option>
+                            <option value="comissao">Comissões (€)</option>
+                        </select></div>
+                    <div class="f"><label>Categoria</label>
+                        <select class="input" name="Categoria">
+                            <option value="Total">Todas</option>
+                            <option>VP</option><option>VU</option><option>VCL</option><option>VO</option>
+                        </select></div>
+                </div>
+                <div class="f"><label>Objetivo</label><input class="input" name="Valor" inputmode="decimal" required placeholder="ex.: 9"></div>
+                <div class="f"><label>Notas</label><input class="input" name="Obs"></div>
+                <div style="display:flex;gap:8px">
+                    <button class="btn primary" type="submit" id="objSubmit">Guardar objetivo</button>
+                    <button class="btn ghost hidden" type="button" id="objCancel">Cancelar</button>
+                </div>
+                <p class="help">
+                    <b>Unidades</b> somam as colunas VP, VU, VCL e VO de cada venda (ex.: um elétrico que conta a dobrar tem VP = 2).<br>
+                    Um objetivo mensal com <b>“Todos os meses”</b> aplica-se a cada mês do ano, a menos que exista um objetivo para um mês específico.<br>
+                    Sem objetivo anual, o ano usa a soma dos objetivos mensais.
+                </p>
+            </form>
+            <div class="card obj-list">
+                <h2 id="objListTitle" style="margin-bottom:12px"></h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Período</th><th>Métrica</th><th>Cat.</th><th class="right">Objetivo</th><th class="right">Realizado</th><th>Progresso</th><th></th></tr></thead>
+                        <tbody id="objBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<!-- ===================== SALE CARD ===================== -->
+<div class="modal-backdrop hidden" id="saleModal">
+    <div class="modal">
+        <div class="modal-head">
+            <h2 id="saleTitle"></h2>
+            <button class="btn" id="saleEdit">Editar</button>
+            <button class="btn danger" id="saleDelete">Apagar</button>
+            <button class="btn primary hidden" id="saleSave">Guardar</button>
+            <button class="btn hidden" id="saleCancel">Cancelar</button>
+            <button class="btn ghost" id="saleClose" title="Fechar (Esc)">✕</button>
+        </div>
+        <div class="modal-body"><div class="form-grid" id="saleForm"></div></div>
+    </div>
+</div>
+
+<!-- ===================== SETTINGS ===================== -->
+<div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal small">
+        <div class="modal-head"><h2>Pasta de dados</h2><button class="btn ghost" id="settingsClose">✕</button></div>
+        <div class="modal-body" style="display:flex;flex-direction:column;gap:14px">
+            <p class="help" style="margin:0">
+                Escolha a pasta onde estão <b>vendas.csv</b> e <b>objetivos.csv</b>. Para partilhar, use uma pasta do
+                Google Drive para computador (ex.: <code>G:\O meu disco\Vendas</code>). Os dois ficheiros ficam sempre juntos nesta pasta
+                (as cópias de segurança diárias ficam na subpasta <code>backup</code>).
+            </p>
+            <div style="display:flex;gap:8px">
+                <input class="input" id="dataDirInput" spellcheck="false">
+                <button class="btn" id="browseBtn">Escolher…</button>
+            </div>
+            <div id="settingsStatus" class="help"></div>
+            <div style="display:flex;gap:8px;justify-content:flex-end">
+                <button class="btn" id="settingsCancel">Cancelar</button>
+                <button class="btn primary" id="settingsSave">Usar esta pasta</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<datalist id="dl-Pagamento"></datalist>
+<datalist id="dl-Financeira"></datalist>
+<datalist id="dl-Tipo_Cliente"></datalist>
+<div id="toasts"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
