@@ -979,14 +979,18 @@ function renderBdayChip() {
     $('#bdayCount').textContent = n;
 }
 
-/** Called when the app opens (and comes back after a while): asks, unless cancelled / snoozed / all done */
-function checkBirthdays() {
+/** Asks only the first time the app opens each day, on each device (localStorage);
+ *  afterSnooze: the "Adiar" reminder, which asks once more. The 🎂 chip opens the list any time. */
+function checkBirthdays(afterSnooze = false) {
     if (!state.vendas.length || !$('#bdayModal').classList.contains('hidden')) return;
     const s = bdayState();
-    if (s.dismissed || (s.snoozeUntil && Date.now() < s.snoozeUntil)) return;
+    if (s.dismissed || (s.asked && !afterSnooze)) return;
     bdayList = birthdaysToday();
     const pending = bdayList.filter(r => !s.contacted.includes(clientKey(r))).length;
-    if (pending) bdayAsk(pending);
+    if (!pending) return;
+    s.asked = true;
+    bdaySave(s);
+    bdayAsk(pending);
 }
 
 function bdayShow(title, html) {
@@ -1004,7 +1008,7 @@ function bdayAsk(n) {
             <button class="btn" data-a="snooze">Adiar</button>
             <button class="btn primary" data-a="ok">OK</button>
         </div>
-        <p class="help">Adiar: lembra outra vez daqui a ${BDAY_SNOOZE_MIN} minutos. Cancelar: hoje já não lembra (a lista continua no botão 🎂 no topo).</p>`);
+        <p class="help">Adiar: lembra outra vez daqui a ${BDAY_SNOOZE_MIN} minutos, se a aplicação continuar aberta. Cancelar: hoje já não lembra (a lista continua no botão 🎂 no topo).</p>`);
     $$('#bdayBody [data-a]').forEach(b => b.onclick = () => {
         const s = bdayState();
         if (b.dataset.a === 'ok') return bdayShowList();
@@ -1198,21 +1202,17 @@ function wire() {
     $('#syncChip').onclick = openSettings;
     $('#bdayClose').onclick = bdayClose;
     $('#bdayChip').onclick = bdayShowList;
-    // The phone app is usually resumed rather than reopened: coming back after 10+ minutes counts as opening.
-    let hiddenAt = 0;
-    document.addEventListener('visibilitychange', () => {
-        if (document.hidden) { hiddenAt = Date.now(); return; }
-        if (hiddenAt && Date.now() - hiddenAt > 10 * 60000) checkBirthdays();
-    });
-    // the PC app may stay open: ask again when a snooze ends, and on a new day
+    // the app may stay open: ask when a snooze ends, and on a new day (its first opening)
     let bdayDay = isoDay(new Date());
     setInterval(() => {
         const s = bdayState();
         const newDay = bdayDay !== isoDay(new Date());
         if (newDay) { bdayDay = isoDay(new Date()); renderBdayChip(); runDailyBackup(); }
-        if (newDay || (s.snoozeUntil && Date.now() >= s.snoozeUntil)) {
-            if (s.snoozeUntil) { s.snoozeUntil = 0; bdaySave(s); }
-            checkBirthdays();
+        if (newDay) checkBirthdays();
+        else if (s.snoozeUntil && Date.now() >= s.snoozeUntil) {
+            s.snoozeUntil = 0;
+            bdaySave(s);
+            checkBirthdays(true);
         }
     }, 60000);
     $('#settingsClose').onclick = $('#settingsCancel').onclick = () => $('#settingsModal').classList.add('hidden');
