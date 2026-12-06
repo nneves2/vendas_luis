@@ -5,7 +5,8 @@ A aplicação guarda tudo em dois ficheiros, sempre juntos na mesma pasta:
 
     vendas.csv      as vendas
     objetivos.csv   os objetivos mensais / anuais (criado ao gravar o primeiro objetivo)
-    backup\         cópias de segurança automáticas (uma por dia, as últimas 60)
+    backup\         cópias de segurança automáticas do computador (uma por dia, as últimas 60)
+    backup_telemovel\  as mesmas cópias, feitas pelo telemóvel
 
 Pondo essa pasta no Google Drive, os dados ficam guardados na nuvem e a mesma pasta
 serve o computador e o telemóvel.
@@ -55,8 +56,14 @@ Atualizar para uma versão nova
 - Feche a aplicação e substitua o .exe pelo novo. Os dados e a pasta escolhida mantêm-se.
 
 Recuperar dados
-- Na subpasta backup há uma cópia por dia (ex.: vendas_2026-12-05.csv).
-  Para voltar atrás: feche a aplicação e copie a cópia desejada por cima de vendas.csv
+- Todos os dias, ao abrir a aplicação, é feita uma cópia de vendas.csv e objetivos.csv
+  com a data no nome (ex.: vendas_2026-12-05.csv); ficam as últimas 60.
+  Computador: na subpasta backup. Telemóvel: na subpasta backup_telemovel (o telemóvel
+  só vê os ficheiros que ele próprio criou, por isso tem a sua pasta). Se o telemóvel já
+  fez a cópia do dia, o computador não repete.
+- O Google Drive guarda também as versões anteriores de cada ficheiro:
+  em drive.google.com, botão direito em vendas.csv > Informações do ficheiro > Gerir versões.
+- Para voltar atrás: feche a aplicação e copie a cópia desejada por cima de vendas.csv
   (mudando-lhe o nome para vendas.csv).
 
 Se algo correr mal

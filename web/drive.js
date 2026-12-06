@@ -327,6 +327,67 @@
             this._save();
         }
 
+        /** Once a day: copies vendas.csv / objetivos.csv to backup_telemovel/ (next to them) as
+         *  vendas_YYYY-MM-DD.csv, keeping the last 60. The app only sees the files it created or
+         *  was given (drive.file), so it cannot use the PC's backup/ folder: it has its own. */
+        async dailyBackup() {
+            const now = new Date();
+            const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            if (this.saved.dailyBackupDay === day || !this._token() || !this.saved.folderId) return;
+            const folder = await this._backupFolder();
+            const q = encodeURIComponent(`'${folder}' in parents and trashed=false`);
+            const r = await this._fetch(`${API}/files?q=${q}&fields=files(id,name)&pageSize=1000&includeItemsFromAllDrives=true&supportsAllDrives=true`);
+            await this._check(r, 'ler cópias de segurança');
+            const existing = (await r.json()).files || [];
+            for (const file of FILES) {
+                const id = this._id(file);
+                if (!id) continue;
+                const stem = file.replace(/\.csv$/, '');
+                const name = `${stem}_${day}.csv`;
+                if (!existing.some(f => f.name === name)) {
+                    const c = await this._fetch(`${API}/files/${id}/copy?fields=id,name&supportsAllDrives=true`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name, parents: [folder] }),
+                    });
+                    await this._check(c, 'cópia de segurança de ' + file);
+                    existing.push(await c.json());
+                }
+                const re = new RegExp(`^${stem}_\\d{4}-\\d{2}-\\d{2}\\.csv$`);
+                const old = existing.filter(f => re.test(f.name)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, -60);
+                for (const f of old) {   // to the Drive trash (recoverable for 30 days)
+                    await this._fetch(`${API}/files/${f.id}?supportsAllDrives=true`, {
+                        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }),
+                    });
+                }
+            }
+            this.saved.dailyBackupDay = day;
+            this._save();
+        }
+
+        async _backupFolder() {
+            const parent = this.saved.folderId;
+            const cached = this.saved.backupFolder;
+            if (cached && cached.parent === parent) {
+                const r = await this._fetch(`${API}/files/${cached.id}?fields=trashed&supportsAllDrives=true`);
+                if (r.ok && !(await r.json()).trashed) return cached.id;
+            }
+            const q = encodeURIComponent(`name='backup_telemovel' and mimeType='application/vnd.google-apps.folder' and '${parent}' in parents and trashed=false`);
+            const r = await this._fetch(`${API}/files?q=${q}&fields=files(id)&pageSize=1&includeItemsFromAllDrives=true&supportsAllDrives=true`);
+            await this._check(r, 'procurar pasta backup_telemovel');
+            let id = (((await r.json()).files || [])[0] || {}).id;
+            if (!id) {
+                const c = await this._fetch(`${API}/files?fields=id&supportsAllDrives=true`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: 'backup_telemovel', mimeType: 'application/vnd.google-apps.folder', parents: [parent] }),
+                });
+                await this._check(c, 'criar pasta backup_telemovel');
+                id = (await c.json()).id;
+            }
+            this.saved.backupFolder = { parent, id };
+            this._save();
+            return id;
+        }
+
         async available() { return navigator.onLine !== false; }
         async conflicts() { return []; }   // the PC app checks the folder for conflict copies
     }

@@ -1081,6 +1081,13 @@ function bdayShowMessage(i) {
     });
 }
 
+// ============================================================ daily backup
+/** Dated copy of vendas.csv / objetivos.csv, once a day (PC: backup/, phone: backup_telemovel/) */
+function runDailyBackup() {
+    if (!store.dailyBackup) return;
+    store.dailyBackup().catch(e => toast('Cópia de segurança diária não foi feita: ' + e.message, 'err'));
+}
+
 // ============================================================ settings & sync
 let lastStatus = null;
 function renderSyncChip() {
@@ -1202,7 +1209,7 @@ function wire() {
     setInterval(() => {
         const s = bdayState();
         const newDay = bdayDay !== isoDay(new Date());
-        if (newDay) { bdayDay = isoDay(new Date()); renderBdayChip(); }
+        if (newDay) { bdayDay = isoDay(new Date()); renderBdayChip(); runDailyBackup(); }
         if (newDay || (s.snoozeUntil && Date.now() >= s.snoozeUntil)) {
             if (s.snoozeUntil) { s.snoozeUntil = 0; bdaySave(s); }
             checkBirthdays();
@@ -1302,6 +1309,7 @@ async function init() {
         await loadAll();
         applyHash();
         checkBirthdays();
+        runDailyBackup();
     } catch (e) {
         fail(e.step ? e : new Error('Erro ao carregar dados: ' + e.message));
     }

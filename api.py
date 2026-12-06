@@ -172,13 +172,18 @@ class CsvTable:
                        f"programa (Excel?). Feche-o e tente de novo. ({last_error})")
 
     def _backup(self):
-        """One backup per day, before the first change of the day."""
+        """One copy per day in backup/: when the app opens (POST /api/backup) and before the
+        first change of the day. Skipped if the phone app already made today's copy
+        (it keeps its own copies in backup_telemovel/: it cannot see the PC's folder)."""
         if not os.path.exists(self.path):
             return
         folder = os.path.join(data_dir(), 'backup')
-        os.makedirs(folder, exist_ok=True)
         stem = os.path.splitext(self.filename)[0]
-        target = os.path.join(folder, f"{stem}_{date.today():%Y-%m-%d}.csv")
+        name = f"{stem}_{date.today():%Y-%m-%d}.csv"
+        target = os.path.join(folder, name)
+        if os.path.exists(os.path.join(data_dir(), 'backup_telemovel', name)):
+            return
+        os.makedirs(folder, exist_ok=True)
         if not os.path.exists(target):
             shutil.copy2(self.path, target)
             log('INFO', f"Backup criado: {target}")
@@ -331,6 +336,19 @@ def _table(name):
         from flask import abort
         abort(404, 'Tabela desconhecida')
     return table
+
+
+@app.post('/api/backup')
+def daily_backup():
+    """Daily copy of the data files (the app calls this when it opens)."""
+    try:
+        for table in TABLES.values():
+            with table.lock:
+                table._backup()
+    except OSError as e:
+        log('ERROR', f"Cópia de segurança falhou: {e}")
+        return jsonify({'success': False, 'error': f"Cópia de segurança falhou: {e}"}), 500
+    return jsonify({'success': True})
 
 
 @app.get('/api/<name>')

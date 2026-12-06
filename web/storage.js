@@ -118,6 +118,7 @@ class LocalServerStore {
     getConfig() { return this._call('config'); }
     setConfig(dir) { return this._call('config', { method: 'POST', body: { data_dir: dir } }); }
     browse() { return this._call('config/browse', { method: 'POST' }); }
+    dailyBackup() { return this._call('backup', { method: 'POST' }); }
 }
 
 // ============================================================ any file backend (Drive, memory, …)
@@ -245,6 +246,8 @@ class FileStore {
     async getConfig() { return { data_dir: this.backend.name, env_override: false }; }
     async setConfig() { return this.status(); }   // the choice is made in browse()
     async browse() { return this.backend.pickFiles ? this.backend.pickFiles() : { data_dir: '' }; }
+    /** Dated copy of the data files, once a day (when the backend can make one) */
+    dailyBackup() { return this.backend.dailyBackup ? this._serial(() => this.backend.dailyBackup()) : Promise.resolve(); }
 
     // sign-in / file choice, when the backend needs it (Google Drive)
     async setupState() { return this.backend.setupState ? this.backend.setupState() : null; }
