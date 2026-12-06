@@ -262,7 +262,14 @@ td.right, th.right { text-align: right; white-space: nowrap; }
 
 /* birthdays pop-up */
 .bday-list { display: flex; flex-direction: column; gap: 10px; }
-.bday { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.bday { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; text-align: left; color: var(--text); font: inherit; cursor: pointer; width: 100%; }
+.bday:hover { border-color: var(--text-dim); }
+.bday.done { opacity: .6; }
+.bday-body { display: flex; flex-direction: column; gap: 12px; }
+.bday-ask { margin: 0; font-size: 15px; line-height: 1.5; }
+.bday-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.bday-text { width: 100%; resize: vertical; font: inherit; line-height: 1.4; }
+#bdayChip { margin-right: 8px; }
 .bday-name { font-weight: 600; font-size: 15px; }
 .bday-name .sub { font-weight: 400; margin-left: 4px; }
 .bday-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }

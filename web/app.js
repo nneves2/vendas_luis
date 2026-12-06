@@ -201,6 +201,7 @@ function yearElapsed(y) {
 function renderAll() {
     renderYearSelects();
     renderSyncChip();
+    renderBdayChip();
     if (state.tab === 'vendas') {
         renderKpis();
         renderChart();
@@ -911,9 +912,29 @@ async function saveFile(blob, name) {
     toast(`Excel exportado: ${name}`, 'good');
 }
 
-// ============================================================ birthdays (daily pop-up)
-const BDAY_KEY = 'mapaVendas.aniversariosVistos';
+// ============================================================ birthdays
+// Every time the app opens: "N clients have a birthday today" -> OK / Adiar / Cancelar.
+// OK shows the list; pick a client, send the ready-made message (SMS, WhatsApp, email) or call,
+// then back to the list for the next one. Per device, per day: who was contacted, snooze, cancel.
+const BDAY_KEY = 'mapaVendas.aniversarios';
+const BDAY_SNOOZE_MIN = 60;
+const BDAY_SUBJECT = 'Feliz Aniversário';
+const bdayText = nome => `Olá ${nome},\nA Auto Benfica, na pessoa de Luís Alves, deseja-lhe um Feliz Aniversário! 🎂`;
 const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const clientKey = r => norm(r.Cliente_Nome).trim() + '|' + String(r.Nif || '').trim();
+const firstName = n => { const w = String(n || '').trim().split(/\s+/)[0] || ''; return w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ''; };
+/** First phone number with at least 9 digits, as digits (and a leading +) */
+function phoneOf(r) {
+    return [r.Telemovel_1, r.Telemovel_2].map(t => String(t || '').replace(/[^\d+]/g, ''))
+        .find(t => t.replace(/\D/g, '').length >= 9) || '';
+}
+/** WhatsApp wants the country code: 9 digits = Portugal (351) */
+function waNumber(t) {
+    const d = t.replace(/\D/g, '');
+    if (t.startsWith('+')) return d;
+    if (d.startsWith('00')) return d.slice(2);
+    return d.length === 9 ? '351' + d : d;
+}
 
 /** Clients whose birthday is today (29 Feb counts on 28 Feb in other years), one entry per client */
 function birthdaysToday(today = new Date()) {
@@ -926,36 +947,126 @@ function birthdaysToday(today = new Date()) {
         if (!iso || +iso.slice(5, 7) !== m) continue;
         const bd = +iso.slice(8, 10);
         if (bd !== d && !(leapFix && bd === 29)) continue;
-        const who = norm(r.Cliente_Nome).trim() + '|' + String(r.Nif || '').trim();
-        if (!seen.has(who)) seen.set(who, r);
+        if (!seen.has(clientKey(r))) seen.set(clientKey(r), r);
     }
     return [...seen.values()];
 }
 
-/** Shows the pop-up once a day, when there are birthdays (force: show it anyway) */
-function checkBirthdays(force = false) {
-    const today = isoDay(new Date());
-    if (!force && localStorage.getItem(BDAY_KEY) === today) return;
-    if (!state.vendas.length) return;                 // data not loaded yet: try again later
-    localStorage.setItem(BDAY_KEY, today);
-    const list = birthdaysToday();
-    if (!list.length) { if (force) toast('Não há aniversários hoje.'); return; }
+function bdayState() {
+    const day = isoDay(new Date());
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem(BDAY_KEY) || '{}'); } catch { /* reset */ }
+    return s.day === day ? { contacted: [], ...s } : { day, contacted: [] };
+}
+const bdaySave = s => localStorage.setItem(BDAY_KEY, JSON.stringify(s));
+let bdayList = [];
+
+function renderBdayChip() {
+    const n = birthdaysToday().length;
+    $('#bdayChip').classList.toggle('hidden', !n);
+    $('#bdayCount').textContent = n;
+}
+
+/** Called when the app opens (and comes back after a while): asks, unless cancelled / snoozed / all done */
+function checkBirthdays() {
+    if (!state.vendas.length || !$('#bdayModal').classList.contains('hidden')) return;
+    const s = bdayState();
+    if (s.dismissed || (s.snoozeUntil && Date.now() < s.snoozeUntil)) return;
+    bdayList = birthdaysToday();
+    const pending = bdayList.filter(r => !s.contacted.includes(clientKey(r))).length;
+    if (pending) bdayAsk(pending);
+}
+
+function bdayShow(title, html) {
+    $('#bdayTitle').textContent = title;
+    $('#bdayBody').innerHTML = html;
+    $('#bdayModal').classList.remove('hidden');
+}
+const bdayClose = () => $('#bdayModal').classList.add('hidden');
+
+function bdayAsk(n) {
+    bdayShow('Aniversários hoje', `
+        <p class="bday-ask">🎂 ${n === 1 ? 'Hoje faz anos <b>1 cliente</b>.' : `Hoje fazem anos <b>${n} clientes</b>.`} Quer enviar os parabéns?</p>
+        <div class="bday-buttons">
+            <button class="btn ghost" data-a="cancel">Cancelar</button>
+            <button class="btn" data-a="snooze">Adiar</button>
+            <button class="btn primary" data-a="ok">OK</button>
+        </div>
+        <p class="help">Adiar: lembra outra vez daqui a ${BDAY_SNOOZE_MIN} minutos. Cancelar: hoje já não lembra (a lista continua no botão 🎂 no topo).</p>`);
+    $$('#bdayBody [data-a]').forEach(b => b.onclick = () => {
+        const s = bdayState();
+        if (b.dataset.a === 'ok') return bdayShowList();
+        if (b.dataset.a === 'snooze') s.snoozeUntil = Date.now() + BDAY_SNOOZE_MIN * 60000;
+        if (b.dataset.a === 'cancel') s.dismissed = true;
+        bdaySave(s);
+        bdayClose();
+    });
+}
+
+function bdayShowList() {
+    bdayList = birthdaysToday();
+    const s = bdayState();
     const year = new Date().getFullYear();
-    $('#bdayTitle').textContent = list.length === 1 ? 'Aniversário hoje' : `${list.length} aniversários hoje`;
-    $('#bdayList').innerHTML = list.map(r => {
+    const done = bdayList.filter(r => s.contacted.includes(clientKey(r))).length;
+    const items = bdayList.map((r, i) => {
+        const ok = s.contacted.includes(clientKey(r));
         const by = +toIsoDate(r.Aniversario).slice(0, 4);
         const age = by > 1900 && by < year ? ` · faz ${year - by} anos` : '';
-        const phones = [r.Telemovel_1, r.Telemovel_2].filter(Boolean)
-            .map(t => `<a class="btn" href="tel:${esc(String(t).replace(/\s/g, ''))}">📞 ${esc(t)}</a>`).join('');
-        const mail = r.Email ? `<a class="btn" href="mailto:${esc(r.Email)}">✉ Email</a>` : '';
-        return `<div class="bday">
-            <div class="bday-name">🎂 ${esc(r.Cliente_Nome || 'Cliente')}<span class="sub">${age}</span></div>
-            <div class="sub">${esc([r.Modelo, isOpen(r) ? 'Em aberto' : r.Mes].filter(Boolean).join(' · '))}</div>
-            <div class="bday-actions">${phones}${mail}<button class="btn ghost" data-open="${esc(r.ID)}">Ver ficha</button></div>
-        </div>`;
+        return `<button class="bday ${ok ? 'done' : ''}" data-i="${i}">
+            <span class="bday-name">${ok ? '✓' : '🎂'} ${esc(r.Cliente_Nome || 'Cliente')}<span class="sub">${age}</span></span>
+            <span class="sub">${esc([r.Modelo, isOpen(r) ? 'Em aberto' : r.Mes].filter(Boolean).join(' · '))}</span>
+        </button>`;
     }).join('');
-    $$('#bdayList [data-open]').forEach(b => b.onclick = () => { $('#bdayModal').classList.add('hidden'); openCard(b.dataset.open); });
-    $('#bdayModal').classList.remove('hidden');
+    bdayShow(`Aniversários hoje · ${done}/${bdayList.length}`, `
+        <p class="help" style="margin-top:0">${done === bdayList.length ? 'Todos contactados. 🎉' : 'Escolha um cliente para enviar os parabéns.'}</p>
+        <div class="bday-list">${items}</div>
+        <div class="bday-buttons"><button class="btn" data-a="close">Fechar</button></div>`);
+    $$('#bdayBody [data-i]').forEach(b => b.onclick = () => bdayShowMessage(+b.dataset.i));
+    $('#bdayBody [data-a="close"]').onclick = bdayClose;
+}
+
+function bdayShowMessage(i) {
+    const r = bdayList[i];
+    const tel = phoneOf(r);
+    const mobile = matchMedia('(pointer: coarse)').matches;   // SMS only from a phone
+    const btn = (a, label, cls = '') => `<button class="btn ${cls}" data-a="${a}">${label}</button>`;
+    const actions = [
+        tel && mobile ? btn('sms', '💬 SMS', 'primary') : '',
+        tel ? btn('wa', '🟢 WhatsApp', mobile ? '' : 'primary') : '',
+        r.Email ? btn('mail', '✉ Email') : '',
+        tel ? btn('tel', `📞 Telefonar`) : '',
+    ].join('');
+    bdayShow(`🎂 ${r.Cliente_Nome || 'Cliente'}`, `
+        <label class="help" for="bdayText" style="margin:0">Mensagem (pode alterar antes de enviar)</label>
+        <textarea class="input bday-text" id="bdayText" rows="4">${esc(bdayText(firstName(r.Cliente_Nome)))}</textarea>
+        <div class="sub">${[tel && `Telemóvel ${esc(tel)}`, r.Email && esc(r.Email)].filter(Boolean).join(' · ') || 'Esta ficha não tem telemóvel nem email.'}</div>
+        <div class="bday-actions">${actions}</div>
+        <div class="bday-buttons">
+            <button class="btn ghost" data-a="back">‹ Voltar à lista</button>
+            <button class="btn ghost" data-a="card">Ver ficha</button>
+        </div>`);
+    $$('#bdayBody [data-a]').forEach(b => b.onclick = () => {
+        const a = b.dataset.a;
+        if (a === 'back') return bdayShowList();
+        if (a === 'card') { bdayClose(); return openCard(r.ID); }
+        const text = $('#bdayText').value.trim();
+        const url = {
+            sms: `sms:${tel}?&body=${encodeURIComponent(text)}`,   // "?&" works on Android and iPhone
+            wa: `https://wa.me/${waNumber(tel)}?text=${encodeURIComponent(text)}`,
+            mail: `mailto:${r.Email}?subject=${encodeURIComponent(BDAY_SUBJECT)}&body=${encodeURIComponent(text)}`,
+            tel: `tel:${tel}`,
+        }[a];
+        const link = document.createElement('a');
+        link.href = url;
+        if (a === 'wa') { link.target = '_blank'; link.rel = 'noopener'; }
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        const s = bdayState();
+        if (!s.contacted.includes(clientKey(r))) s.contacted.push(clientKey(r));
+        bdaySave(s);
+        bdayShowList();                                        // back to the list for the next client
+    });
 }
 
 // ============================================================ settings & sync
@@ -1063,10 +1174,25 @@ function wire() {
     $('#copyTargetsBtn').onclick = copyTargetsFromPreviousYear;
 
     $('#syncChip').onclick = openSettings;
-    $('#bdayClose').onclick = $('#bdayOk').onclick = () => $('#bdayModal').classList.add('hidden');
-    // the PC app may stay open for days; the phone app is resumed rather than reopened
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBirthdays(); });
-    setInterval(() => checkBirthdays(), 30 * 60 * 1000);
+    $('#bdayClose').onclick = bdayClose;
+    $('#bdayChip').onclick = bdayShowList;
+    // The phone app is usually resumed rather than reopened: coming back after 10+ minutes counts as opening.
+    let hiddenAt = 0;
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { hiddenAt = Date.now(); return; }
+        if (hiddenAt && Date.now() - hiddenAt > 10 * 60000) checkBirthdays();
+    });
+    // the PC app may stay open: ask again when a snooze ends, and on a new day
+    let bdayDay = isoDay(new Date());
+    setInterval(() => {
+        const s = bdayState();
+        const newDay = bdayDay !== isoDay(new Date());
+        if (newDay) { bdayDay = isoDay(new Date()); renderBdayChip(); }
+        if (newDay || (s.snoozeUntil && Date.now() >= s.snoozeUntil)) {
+            if (s.snoozeUntil) { s.snoozeUntil = 0; bdaySave(s); }
+            checkBirthdays();
+        }
+    }, 60000);
     $('#settingsClose').onclick = $('#settingsCancel').onclick = () => $('#settingsModal').classList.add('hidden');
     $('#settingsSave').onclick = saveSettings;
     $('#browseBtn').onclick = async () => {

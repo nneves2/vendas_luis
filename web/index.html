@@ -20,6 +20,7 @@
         <button class="tab" data-tab="objetivos">Objetivos</button>
     </nav>
     <div class="spacer"></div>
+    <button class="sync-chip hidden" id="bdayChip" title="Aniversários de hoje">🎂 <span id="bdayCount">0</span></button>
     <button class="sync-chip" id="syncChip" title="Pasta de dados — clique para alterar">
         <span class="dot" id="syncDot"></span><span class="path" id="syncPath">A carregar…</span>
     </button>
@@ -166,8 +167,7 @@
     <div class="modal small">
         <div class="modal-head"><h2 id="bdayTitle">Aniversários hoje</h2><button class="btn ghost" id="bdayClose" title="Fechar (Esc)">✕</button></div>
         <div class="modal-body">
-            <div class="bday-list" id="bdayList"></div>
-            <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn primary" id="bdayOk">OK</button></div>
+            <div class="bday-body" id="bdayBody"></div>
         </div>
     </div>
 </div>
