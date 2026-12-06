@@ -36,6 +36,7 @@ const state = {
     year: THIS_YEAR,
     metric: 'unidades',
     cat: 'Total',
+    prop: 'Total',      // propulsion filter (Vendas tab only): 'Total', one of PROPULSOES or PROP_NONE
     view: 'mensal',
     month: null,        // selected month (1-12) in the chart
     openOnly: false,
@@ -118,7 +119,14 @@ function propOf(row) {
 /** One sale card = one unit, in total and per category */
 function units(row, cat = 'Total') { return hasCat(row, cat) ? 1 : 0; }
 function hasCat(row, cat) { return cat === 'Total' || catOf(row) === cat; }
+/** Propulsion filter of the Vendas tab (the Objetivos tab always counts every sale) */
+function propMatch(row) {
+    if (state.prop === 'Total' || state.tab !== 'vendas') return true;
+    return propOf(row) === (state.prop === PROP_NONE ? '' : state.prop);
+}
+const propFiltered = () => state.prop !== 'Total' && state.tab === 'vendas';
 function metricValue(row, metric, cat) {
+    if (!propMatch(row)) return 0;
     if (metric === 'unidades') return units(row, cat);
     if (!hasCat(row, cat)) return 0;
     return n0(metric === 'faturacao' ? row.Valor_Venda : row.Comissao);
@@ -176,6 +184,7 @@ function yearsAvailable() {
 // ============================================================ targets
 const objCat = o => (o.Categoria === 'VU' ? 'VCL' : (o.Categoria || 'Total'));
 function monthTarget(y, m, metric, cat) {
+    if (propFiltered()) return null;
     const list = state.objetivos.filter(o => o.Tipo === 'Mensal' && +o.Ano === y && o.Metrica === metric && objCat(o) === cat);
     const specific = list.find(o => +o.Mes === m);
     const general = list.find(o => !o.Mes);
@@ -183,6 +192,7 @@ function monthTarget(y, m, metric, cat) {
     return t ? num(t.Valor) : null;
 }
 function yearTarget(y, metric, cat) {
+    if (propFiltered()) return null;
     const annual = state.objetivos.find(o => o.Tipo === 'Anual' && +o.Ano === y && o.Metrica === metric && objCat(o) === cat);
     if (annual) return { value: num(annual.Valor), source: 'anual' };
     const months = MESES.map((_, i) => monthTarget(y, i + 1, metric, cat));
@@ -236,7 +246,7 @@ function progressBar(value, target, pace = null) {
 function renderKpis() {
     const { year: y, metric, cat } = state;
     const M = METRICS[metric];
-    const catTxt = cat === 'Total' ? '' : ` · ${cat}`;
+    const catTxt = (cat === 'Total' ? '' : ` · ${cat}`) + (state.prop === 'Total' ? '' : ` · ${state.prop}`);
     const months = monthTotals(y, metric, cat);
 
     // Tile 1: month in focus
@@ -278,7 +288,7 @@ function renderKpis() {
 
     // Tile 3: the year in all three metrics
     const sum = k => monthTotals(y, k, cat).reduce((a, b) => a + b, 0);
-    const count = state.vendas.filter(r => { const p = parseMes(r.Mes); return p && p.y === y && hasCat(r, cat); }).length;
+    const count = state.vendas.filter(r => { const p = parseMes(r.Mes); return p && p.y === y && hasCat(r, cat) && propMatch(r); }).length;
     const t3 = `<div class="tile">
         <div class="tile-label">Resumo ${y}${catTxt}</div>
         <div class="summary-row"><span class="dim">Unidades (vendas)</span><b class="num">${fmtNum(count)}</b></div>
@@ -287,7 +297,7 @@ function renderKpis() {
         </div>`;
 
     // Tile 4: open sales
-    const open = state.vendas.filter(isOpen);
+    const open = state.vendas.filter(r => isOpen(r) && propMatch(r));
     const t4 = `<div class="tile clickable ${state.openOnly ? 'active' : ''}" id="openTile">
         <div class="tile-label">Vendas em aberto</div>
         <div class="tile-value num">${open.length}</div>
@@ -317,6 +327,7 @@ function renderChart() {
         title = `${M.label} por mês · ${y}`;
     }
     if (cat !== 'Total') title += ` · ${cat}`;
+    if (state.prop !== 'Total') title += ` · ${state.prop}`;
     const hasTargets = targets.some(t => t !== null);
     const selIdx = view === 'anual' ? labels.indexOf(String(y)) : (state.month ? state.month - 1 : -1);
     const css = getComputedStyle(document.documentElement);
@@ -472,6 +483,10 @@ function tableRows() {
     const term = norm(state.search.trim());
     let rows = state.vendas;
     let caption;
+    if (!term) {       // category / propulsion filters first, so the counts below match the table
+        if (state.cat !== 'Total') rows = rows.filter(r => hasCat(r, state.cat) || isOpen(r));
+        if (state.prop !== 'Total') rows = rows.filter(propMatch);
+    }
     if (term) {
         rows = rows.filter(r => SEARCH_FIELDS.some(f => norm(r[f]).includes(term)));
         caption = `${rows.length} resultado(s) em todos os anos`;
@@ -486,10 +501,7 @@ function tableRows() {
         const open = rows.filter(isOpen).length;
         caption = `${rows.length - open} venda(s) em ${state.year}` + (open ? ` + ${open} em aberto` : '');
     }
-    if (state.cat !== 'Total' && !term) {
-        rows = rows.filter(r => hasCat(r, state.cat) || isOpen(r));
-        caption += ` · ${state.cat}`;
-    }
+    if (!term) caption += (state.cat !== 'Total' ? ` · ${state.cat}` : '') + (state.prop !== 'Total' ? ` · ${state.prop}` : '');
     const key = r => { const p = parseMes(r.Mes); return p ? p.y * 100 + p.m : 999999; }; // open first
     rows = rows.slice().sort((a, b) => key(b) - key(a) || norm(a.Cliente_Nome).localeCompare(norm(b.Cliente_Nome)));
     return { rows, caption };
@@ -1142,6 +1154,9 @@ function wire() {
     $$('#metricSeg button').forEach(b => b.onclick = () => { state.metric = b.dataset.metric; syncSegments(); renderKpis(); renderChart(); });
     $$('#viewSeg button').forEach(b => b.onclick = () => { state.view = b.dataset.view; state.month = null; syncSegments(); renderAll(); });
     $('#catSelect').onchange = e => { state.cat = e.target.value; renderKpis(); renderChart(); renderTable(); };
+    $('#propSelect').innerHTML = ['Total', ...PROPULSOES, PROP_NONE]
+        .map(p => `<option value="${esc(p)}">${p === 'Total' ? 'Todas' : esc(p)}</option>`).join('');
+    $('#propSelect').onchange = e => { state.prop = e.target.value; renderKpis(); renderChart(); renderTable(); };
 
     let searchTimer;
     $('#search').oninput = e => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.search = e.target.value; renderTable(); }, 120); };
