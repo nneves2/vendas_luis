@@ -50,6 +50,7 @@ If Google Drive creates conflict copies (`vendas (1).csv`), the app shows a warn
 | `web/manifest.webmanifest`, `web/sw.js` | installable phone app (PWA) and offline app shell |
 | `.github/workflows/pages.yml` | publishes `web/` to GitHub Pages on every push to main (no data there) |
 | `instructions.txt` | setup guide for the end user (Portuguese): Drive folder, PC app, phone |
+| `tools/vu_to_vcl.py` | one-off: moves the old VU category to VCL in `vendas.csv` / `objetivos.csv` (report-only unless `--apply`) |
 | `tools/repair_data.py` | fixes garbled accents / spaces in an existing `vendas.csv` (report-only unless `--apply`) |
 | `vendas.spec` | PyInstaller build |
 

@@ -44,7 +44,7 @@
             <label class="field-inline">Categoria
                 <select class="select" id="catSelect">
                     <option value="Total">Todas</option>
-                    <option>VP</option><option>VU</option><option>VCL</option><option>VO</option>
+                    <option>VP</option><option>VCL</option><option>VO</option>
                 </select>
             </label>
             <div class="grow"></div>
@@ -118,7 +118,7 @@
                     <div class="f"><label>Categoria</label>
                         <select class="input" name="Categoria">
                             <option value="Total">Todas</option>
-                            <option>VP</option><option>VU</option><option>VCL</option><option>VO</option>
+                            <option>VP</option><option>VCL</option><option>VO</option>
                         </select></div>
                 </div>
                 <div class="f"><label>Objetivo</label><input class="input" name="Valor" inputmode="decimal" required placeholder="ex.: 9"></div>
@@ -128,7 +128,7 @@
                     <button class="btn ghost hidden" type="button" id="objCancel">Cancelar</button>
                 </div>
                 <p class="help">
-                    <b>Unidades</b> contam as vendas: cada ficha de venda conta 1. Ao filtrar por VP, VU, VCL ou VO, soma-se o valor dessa coluna.<br>
+                    <b>Unidades</b> contam as vendas: cada ficha de venda conta 1, também ao filtrar por categoria (VP, VCL ou VO).<br>
                     Um objetivo mensal com <b>“Todos os meses”</b> aplica-se a cada mês do ano, a menos que exista um objetivo para um mês específico.<br>
                     Sem objetivo anual, o ano usa a soma dos objetivos mensais.
                 </p>
@@ -158,6 +158,17 @@
             <button class="btn ghost" id="saleClose" title="Fechar (Esc)">✕</button>
         </div>
         <div class="modal-body"><div class="form-grid" id="saleForm"></div></div>
+    </div>
+</div>
+
+<!-- ===================== BIRTHDAYS (daily) ===================== -->
+<div class="modal-backdrop hidden" id="bdayModal">
+    <div class="modal small">
+        <div class="modal-head"><h2 id="bdayTitle">Aniversários hoje</h2><button class="btn ghost" id="bdayClose" title="Fechar (Esc)">✕</button></div>
+        <div class="modal-body">
+            <div class="bday-list" id="bdayList"></div>
+            <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn primary" id="bdayOk">OK</button></div>
+        </div>
     </div>
 </div>
 

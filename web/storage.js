@@ -73,11 +73,11 @@ const Csv = {
 const TABLE_FILES = {
     vendas: {
         file: 'vendas.csv',
-        columns: ['ID', 'Mes', 'VP', 'VU', 'VCL', 'VO', 'Cliente_Nome', 'Telemovel_1', 'Telemovel_2', 'Email',
+        columns: ['ID', 'Mes', 'VP', 'VCL', 'VO', 'Cliente_Nome', 'Telemovel_1', 'Telemovel_2', 'Email',
             'Modelo', 'Valor_Venda', 'Nif', 'Data_Encomenda', 'Car', 'Pagamento', 'Chassi', 'Matricula',
             'Data_de_Matricula', 'Data_Entrega', 'Comissao', 'Retoma_Marca_Modelo', 'Retoma_Matricula',
             'Retoma_Valor', 'Financeira', 'Valor_Financiado', 'Periodo', 'Mensalidade', 'Taxa',
-            'Contrato_Servicos', 'Obs', 'Retoma_Data_Avaliacao', 'Tipo_Cliente', 'Atividade', 'Aniversario'],
+            'Contrato_Servicos', 'Obs', 'Retoma_Data_Avaliacao', 'Tipo_Cliente', 'Atividade', 'Aniversario', 'Propulsao'],
     },
     objetivos: {
         file: 'objetivos.csv',

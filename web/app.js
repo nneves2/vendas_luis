@@ -8,7 +8,15 @@
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
     'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const MESES_CURTO = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-const CATS = ['VP', 'VU', 'VCL', 'VO'];
+const CATS = ['VP', 'VCL', 'VO'];   // one category per sale card (the old VU counts as VCL)
+const PROPULSOES = ['Gasolina', 'Diesel', 'Híbrido', 'Híbrido Plug-in', 'Elétrico'];
+const PROP_NONE = 'Sem indicação';
+// Chart colour per propulsion: fixed per entity (a filter never repaints the others).
+// Slots 1-5 of the validated categorical order for dark surfaces; grey for "not filled in".
+const PROP_COLORS = {
+    'Gasolina': '#338ced', 'Diesel': '#e76624', 'Híbrido': '#00a888',
+    'Híbrido Plug-in': '#d28e05', 'Elétrico': '#e24d8b', [PROP_NONE]: '#6e7681',
+};
 const METRICS = {
     unidades: { label: 'Unidades', money: false },
     faturacao: { label: 'Faturação', money: true },
@@ -96,11 +104,20 @@ function fromIsoDate(iso) {
     return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
 }
 
-function units(row, cat = 'Total') {
-    if (cat !== 'Total') return n0(row[cat]);
-    return 1;  // Total: one sale card = one unit (VP/VU/VCL/VO are not unit types and may be empty)
+/** Category of a sale card: 'VP', 'VCL', 'VO' or '' (the old VU column counts as VCL) */
+function catOf(row) {
+    for (const c of CATS) if (n0(row[c]) > 0) return c;
+    return n0(row.VU) > 0 ? 'VCL' : '';
 }
-function hasCat(row, cat) { return cat === 'Total' || n0(row[cat]) > 0; }
+/** Propulsion of a sale card, as one of PROPULSOES, or '' */
+function propOf(row) {
+    const key = v => norm(v).replace(/[\s-]/g, '');
+    const v = key(row.Propulsao);
+    return v ? (PROPULSOES.find(p => key(p) === v) || '') : '';
+}
+/** One sale card = one unit, in total and per category */
+function units(row, cat = 'Total') { return hasCat(row, cat) ? 1 : 0; }
+function hasCat(row, cat) { return cat === 'Total' || catOf(row) === cat; }
 function metricValue(row, metric, cat) {
     if (metric === 'unidades') return units(row, cat);
     if (!hasCat(row, cat)) return 0;
@@ -130,17 +147,20 @@ async function loadAll() {
 }
 
 // ============================================================ aggregation
-function monthTotals(year, metric, cat) {
+/** prop: only sales with that propulsion ('' = not filled in); undefined = all */
+function monthTotals(year, metric, cat, prop) {
     const arr = new Array(12).fill(0);
     for (const r of state.vendas) {
+        if (prop !== undefined && propOf(r) !== prop) continue;
         const p = parseMes(r.Mes);
         if (p && p.y === year) arr[p.m - 1] += metricValue(r, metric, cat);
     }
     return arr;
 }
-function yearTotals(metric, cat) {
+function yearTotals(metric, cat, prop) {
     const map = new Map();
     for (const r of state.vendas) {
+        if (prop !== undefined && propOf(r) !== prop) continue;
         const p = parseMes(r.Mes);
         if (p) map.set(p.y, (map.get(p.y) || 0) + metricValue(r, metric, cat));
     }
@@ -154,7 +174,7 @@ function yearsAvailable() {
 }
 
 // ============================================================ targets
-const objCat = o => o.Categoria || 'Total';
+const objCat = o => (o.Categoria === 'VU' ? 'VCL' : (o.Categoria || 'Total'));
 function monthTarget(y, m, metric, cat) {
     const list = state.objetivos.filter(o => o.Tipo === 'Mensal' && +o.Ano === y && o.Metrica === metric && objCat(o) === cat);
     const specific = list.find(o => +o.Mes === m);
@@ -260,8 +280,7 @@ function renderKpis() {
     const count = state.vendas.filter(r => { const p = parseMes(r.Mes); return p && p.y === y && hasCat(r, cat); }).length;
     const t3 = `<div class="tile">
         <div class="tile-label">Resumo ${y}${catTxt}</div>
-        <div class="summary-row"><span class="dim">Vendas (linhas)</span><b class="num">${fmtNum(count)}</b></div>
-        <div class="summary-row"><span class="dim">Unidades</span><b class="num">${fmtNum(sum('unidades'), 0)}</b></div>
+        <div class="summary-row"><span class="dim">Unidades (vendas)</span><b class="num">${fmtNum(count)}</b></div>
         <div class="summary-row"><span class="dim">Faturação</span><b class="num">${fmtEuro(sum('faturacao'))}</b></div>
         <div class="summary-row"><span class="dim">Comissões</span><b class="num">${fmtEuro(sum('comissao'))}</b></div>
         </div>`;
@@ -302,22 +321,41 @@ function renderChart() {
     const css = getComputedStyle(document.documentElement);
     const C = k => css.getPropertyValue(k).trim();
 
+    // Bars stacked by propulsion, once any sale has it filled in; before that, one plain series.
+    const propData = prop => (view === 'anual'
+        ? (t => labels.map(l => t.get(+l) || 0))(yearTotals(metric, cat, prop))
+        : monthTotals(y, metric, cat, prop));
+    let series = state.vendas.some(r => propOf(r))
+        ? [...PROPULSOES, ''].map(p => ({ label: p || PROP_NONE, color: PROP_COLORS[p || PROP_NONE], data: propData(p) }))
+            .filter(s => s.data.some(v => v))
+        : [];
+    const single = !series.length;
+    if (single) series = [{ label: 'Realizado', color: C('--primary'), data: values }];
+
     $('#chartTitle').textContent = title;
-    $('#chartLegend').innerHTML = `<span><i class="sw-bar"></i>Realizado</span>${hasTargets ? '<span><i class="sw-target"></i>Objetivo</span>' : ''}`;
+    $('#chartLegend').innerHTML = series.map(s => `<span><i class="sw-bar" style="background:${s.color}"></i>${esc(s.label)}</span>`).join('')
+        + (hasTargets ? '<span><i class="sw-target"></i>Objetivo</span>' : '');
     $('#chartHint').textContent = view === 'anual'
         ? 'Clique num ano para ver o detalhe mensal.'
         : 'Clique num mês para filtrar a tabela; clique de novo para limpar.';
 
-    const datasets = [{
+    // topmost non-empty segment of each bar: it alone gets the rounded top
+    const topOf = i => { for (let k = series.length - 1; k >= 0; k--) if (series[k].data[i]) return k; return -1; };
+    const datasets = series.map((s, k) => ({
         type: 'bar',
-        label: 'Realizado',
-        data: values,
-        backgroundColor: values.map((_, i) => (i === selIdx ? C('--primary-soft') : C('--primary'))),
-        borderRadius: { topLeft: 4, topRight: 4 },
+        label: s.label,
+        data: s.data,
+        stack: 'realizado',
+        backgroundColor: s.data.map((_, i) => (single
+            ? (i === selIdx ? C('--primary-soft') : C('--primary'))
+            : (selIdx >= 0 && i !== selIdx ? s.color + '59' : s.color))),   // a selected month dims the others
+        borderRadius: ctx => (topOf(ctx.dataIndex) === k ? { topLeft: 4, topRight: 4 } : 0),
         borderSkipped: 'start',
+        borderColor: C('--surface'),
+        borderWidth: ctx => (topOf(ctx.dataIndex) === k ? 0 : { top: 2 }),   // 2px gap between segments
         maxBarThickness: 46,
         order: 2,
-    }];
+    }));
     if (hasTargets) {
         // target tick as wide as ~70% of a bar slot, whatever the screen width
         const tick = ctx => {
@@ -327,6 +365,7 @@ function renderChart() {
         datasets.push({
             type: 'line',
             label: 'Objetivo',
+            stack: 'objetivo',
             data: targets,
             showLine: false,
             pointStyle: 'line',
@@ -348,6 +387,7 @@ function renderChart() {
         id: 'barLabels',
         afterDatasetsDraw(c) {
             const meta = c.getDatasetMeta(0);
+            const yScale = c.scales.y;
             const { ctx } = c;
             ctx.save();
             ctx.font = `600 ${c.width < 600 ? 10 : 12}px 'Segoe UI', system-ui, sans-serif`;
@@ -357,7 +397,7 @@ function renderChart() {
                 const v = values[i];
                 if (!v) return;
                 ctx.fillStyle = i === selIdx ? C('--primary-soft') : C('--text');
-                ctx.fillText(barLabel(v), bar.x, bar.y - 4);
+                ctx.fillText(barLabel(v), bar.x, yScale.getPixelForValue(v) - 4);   // above the whole stack
             });
             ctx.restore();
         },
@@ -371,8 +411,9 @@ function renderChart() {
             animation: { duration: 250 },
             interaction: { mode: 'index', intersect: false },
             scales: {
-                x: { grid: { display: false }, ticks: { color: C('--text-dim') }, border: { color: C('--border') } },
+                x: { stacked: true, grid: { display: false }, ticks: { color: C('--text-dim') }, border: { color: C('--border') } },
                 y: {
+                    stacked: true,
                     beginAtZero: true,
                     grace: '8%',   // room for the labels above the tallest bar
                     grid: { color: 'rgba(48,54,61,.6)' },
@@ -385,12 +426,16 @@ function renderChart() {
                 tooltip: {
                     backgroundColor: C('--surface-3'), borderColor: C('--border'), borderWidth: 1,
                     titleColor: C('--text'), bodyColor: C('--text'), footerColor: C('--text-dim'), padding: 10,
+                    filter: item => item.raw !== null && (single || item.dataset.type === 'line' || item.raw !== 0),
                     callbacks: {
                         title: items => (view === 'anual' ? items[0].label : `${MESES[items[0].dataIndex]} ${y}`),
-                        label: item => (item.raw === null ? null : ` ${item.dataset.label}: ${fmt(item.raw)}`),
+                        label: item => ` ${item.dataset.label}: ${fmt(item.raw)}`,
                         footer: items => {
+                            if (!items.length) return '';
                             const i = items[0].dataIndex;
-                            return targets[i] ? `${Math.round(values[i] / targets[i] * 100)}% do objetivo` : '';
+                            const lines = single ? [] : [`Total: ${fmt(values[i])}`];
+                            if (targets[i]) lines.push(`${Math.round(values[i] / targets[i] * 100)}% do objetivo`);
+                            return lines;
                         },
                     },
                 },
@@ -420,7 +465,7 @@ function renderChart() {
 
 // ============================================================ rendering: table
 const SEARCH_FIELDS = ['Cliente_Nome', 'Email', 'Telemovel_1', 'Telemovel_2', 'Nif', 'Modelo', 'Matricula', 'Chassi',
-    'Car', 'Financeira', 'Pagamento', 'Retoma_Matricula', 'Retoma_Marca_Modelo', 'Obs', 'Mes'];
+    'Car', 'Financeira', 'Pagamento', 'Retoma_Matricula', 'Retoma_Marca_Modelo', 'Obs', 'Mes', 'Propulsao'];
 
 function tableRows() {
     const term = norm(state.search.trim());
@@ -465,14 +510,15 @@ function renderTable() {
         return;
     }
     $('#tbody').innerHTML = rows.map(r => {
-        const badges = CATS.filter(c => n0(r[c]) > 0).map(c => `<span class="badge">${c}${n0(r[c]) !== 1 ? '×' + fmtNum(n0(r[c])) : ''}</span>`).join('');
+        const cat = catOf(r);
+        const prop = propOf(r) || r.Propulsao;
         return `<tr data-id="${esc(r.ID)}">
             <td>${isOpen(r) ? '<span class="badge open">Em aberto</span>' : esc(r.Mes)}</td>
             <td><div class="client">${esc(r.Cliente_Nome)}</div>${r.Email ? `<div class="sub">${esc(r.Email)}</div>` : ''}</td>
             <td class="num">${esc(r.Telemovel_1)}</td>
-            <td>${esc(r.Modelo)}</td>
+            <td>${esc(r.Modelo)}${prop ? `<div class="sub">${esc(prop)}</div>` : ''}</td>
             <td class="plate">${esc(r.Matricula)}</td>
-            <td>${badges}</td>
+            <td>${cat ? `<span class="badge">${cat}</span>` : ''}</td>
             <td class="right num">${fmtEuro(num(r.Valor_Venda))}</td>
             <td class="right num">${fmtEuro(num(r.Comissao))}</td>
         </tr>`;
@@ -487,13 +533,13 @@ const SECTIONS = [
         ['Email', 'Email', 'email', 'wide'], ['Atividade', 'Atividade'], ['Aniversario', 'Aniversário', 'date'],
     ] },
     { title: 'Venda', fields: [
-        ['Mes', 'Mês da venda', 'mes'], ['_cats', 'Unidades por categoria', 'cats'],
+        ['Mes', 'Mês da venda', 'mes'], ['_cat', 'Categoria', 'cat'],
         ['Valor_Venda', 'Valor da venda', 'money'], ['Comissao', 'Comissão', 'money'],
         ['Data_Encomenda', 'Data encomenda', 'date'], ['Data_Entrega', 'Data entrega', 'date'],
         ['Contrato_Servicos', 'Contrato de serviços', 'text', 'wide'], ['Obs', 'Observações', 'textarea', 'wide'],
     ] },
     { title: 'Viatura', fields: [
-        ['Modelo', 'Modelo', 'text', 'wide'], ['Car', 'Car nº'], ['Matricula', 'Matrícula'],
+        ['Modelo', 'Modelo', 'text', 'wide'], ['Propulsao', 'Propulsão', 'prop'], ['Car', 'Car nº'], ['Matricula', 'Matrícula'],
         ['Chassi', 'Chassi'], ['Data_de_Matricula', 'Data de matrícula', 'date'],
     ] },
     { title: 'Pagamento', fields: [
@@ -526,7 +572,8 @@ function viewValue(rec, key, type) {
         case 'email': return v ? `<a href="mailto:${esc(v)}">${esc(v)}</a>` : '';
         case 'tel': return v ? `<a href="tel:${esc(String(v).replace(/\s/g, ''))}">${esc(v)}</a>` : '';
         case 'mes': return isOpen(rec) ? '<span class="badge open">Em aberto</span>' : esc(v);
-        case 'cats': return CATS.filter(c => n0(rec[c]) > 0).map(c => `<span class="badge">${c} ${fmtNum(n0(rec[c]))}</span>`).join('') || '';
+        case 'cat': { const c = catOf(rec); return c ? `<span class="badge">${c}</span>` : ''; }
+        case 'prop': return esc(propOf(rec) || v);
         default: return esc(v);
     }
 }
@@ -554,8 +601,15 @@ function editInput(rec, key, type) {
             return `<div class="mes-pair"><select class="input" data-key="Mes_m"><option value="">Em aberto</option>${opts}</select>
                 <input class="input" data-key="Mes_y" type="number" min="2000" max="2100" value="${p ? p.y : THIS_YEAR}"></div>`;
         }
-        case 'cats':
-            return `<div class="cats">${CATS.map(c => `<label>${c}<input class="input" data-key="${c}" inputmode="decimal" value="${esc(Number.isFinite(num(rec[c])) ? fmtNum(num(rec[c])) : '')}"></label>`).join('')}</div>`;
+        case 'cat': {
+            const cur = catOf(rec);
+            return `<select ${attr}><option value=""></option>${CATS.map(c => `<option${c === cur ? ' selected' : ''}>${c}</option>`).join('')}</select>`;
+        }
+        case 'prop': {
+            const cur = propOf(rec) || String(v).trim();     // an unknown old value is kept as an option
+            const opts = PROPULSOES.includes(cur) || !cur ? PROPULSOES : [...PROPULSOES, cur];
+            return `<select ${attr}><option value=""></option>${opts.map(p => `<option${p === cur ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select>`;
+        }
         default: return `<input ${attr} value="${esc(v)}">`;
     }
 }
@@ -572,7 +626,7 @@ function renderCard() {
         s.fields.map(([key, label, type = 'text', size]) => {
             const body = c.editing ? editInput(rec, key, type) : viewValue(rec, key, type);
             const empty = !c.editing && !body;
-            return `<div class="f ${size === 'wide' || type === 'cats' ? 'wide' : ''}" data-field="${key}">
+            return `<div class="f ${size === 'wide' ? 'wide' : ''}" data-field="${key}">
                 <label>${label}</label>${c.editing ? body : `<div class="v ${empty ? 'empty-v' : ''}">${empty ? '—' : body}</div>`}</div>`;
         }).join('')}</div></div>`).join('');
 
@@ -602,7 +656,11 @@ function readCardForm() {
         const key = el.dataset.key;
         const raw = el.value.trim();
         if (key === 'Mes_m' || key === 'Mes_y') return;
-        if (CATS.includes(key)) { const n = num(raw); out[key] = Number.isFinite(n) ? String(n) : ''; return; }
+        if (key === '_cat') {          // the category is kept in the VP / VCL / VO columns (1 = this one)
+            CATS.forEach(c => { out[c] = raw === c ? '1' : ''; });
+            if (state.card && 'VU' in state.card.record) out.VU = '';
+            return;
+        }
         switch (types[key]) {
             case 'money': case 'int': { const n = numInput(raw); out[key] = raw === '' ? '' : (Number.isFinite(n) ? String(n) : raw); break; }
             case 'percent': { const n = num(raw); out[key] = Number.isFinite(n) ? String(+(n / 100).toFixed(6)) : ''; break; }
@@ -811,22 +869,23 @@ async function copyTargetsFromPreviousYear() {
 function exportExcel() {
     const rows = state.visibleRows || [];
     if (!rows.length) { toast('Nada para exportar.'); return; }
-    const columns = [];
-    rows.forEach(r => Object.keys(r).forEach(k => { if (k !== 'ID' && !columns.includes(k)) columns.push(k); }));
-    const moneyCols = ['Valor_Venda', 'Comissao', 'Valor_Financiado', 'Mensalidade', 'Retoma_Valor', 'Periodo', ...CATS];
-    const data = rows.map(r => {
-        const o = {};
-        columns.forEach(k => {
-            const n = num(r[k]);
-            o[k] = moneyCols.includes(k) && Number.isFinite(n) ? n : (k === 'Taxa' && Number.isFinite(n) ? taxaPct(r[k]) / 100 : (r[k] ?? ''));
-        });
-        return o;
-    });
+    const money = v => { const n = num(v); return Number.isFinite(n) ? n : ''; };
+    const aoa = [['Mês', 'Cliente', 'Viatura', 'Matrícula', 'Categoria', 'Propulsão', 'Preço', 'Comissão'],
+        ...rows.map(r => [isOpen(r) ? 'Em aberto' : r.Mes, r.Cliente_Nome || '', r.Modelo || '', r.Matricula || '',
+            catOf(r), propOf(r) || r.Propulsao || '', money(r.Valor_Venda), money(r.Comissao)])];
     const run = () => {
-        const ws = XLSX.utils.json_to_sheet(data, { header: columns });
+        const last = aoa.length;                       // last data row (row 1 = header)
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        XLSX.utils.sheet_add_aoa(ws, [['Total', `${rows.length} venda(s)`, '', '', '', '',
+            { t: 'n', f: `SUM(G2:G${last})` }, { t: 'n', f: `SUM(H2:H${last})` }]], { origin: -1 });
+        for (let r = 2; r <= last + 1; r++) for (const c of ['G', 'H']) if (ws[c + r]) ws[c + r].z = '#,##0.00 "€"';
+        ws['!cols'] = [12, 28, 40, 12, 10, 16, 14, 12].map(wch => ({ wch }));
+        ws['!autofilter'] = { ref: `A1:H${last}` };
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Vendas');
-        XLSX.writeFile(wb, `vendas_${new Date().toISOString().slice(0, 10)}.xlsx`);
+        const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        saveFile(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+            `vendas_${new Date().toISOString().slice(0, 10)}.xlsx`);
     };
     if (window.XLSX) return run();
     const s = document.createElement('script');
@@ -834,6 +893,69 @@ function exportExcel() {
     s.onload = run;
     s.onerror = () => toast('Sem ligação à internet para gerar o Excel.', 'err');
     document.body.appendChild(s);
+}
+
+/** Phone: the share sheet (save to Drive / Files, send by WhatsApp or email). PC: a normal download. */
+async function saveFile(blob, name) {
+    const file = new File([blob], name, { type: blob.type });
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: name }); return; }
+        catch (e) { if (e.name === 'AbortError') return; }   // otherwise fall back to a download
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    toast(`Excel exportado: ${name}`, 'good');
+}
+
+// ============================================================ birthdays (daily pop-up)
+const BDAY_KEY = 'mapaVendas.aniversariosVistos';
+const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Clients whose birthday is today (29 Feb counts on 28 Feb in other years), one entry per client */
+function birthdaysToday(today = new Date()) {
+    const m = today.getMonth() + 1, d = today.getDate();
+    const leapFix = m === 2 && d === 28 && new Date(today.getFullYear(), 1, 29).getMonth() !== 1;
+    const key = r => { const p = parseMes(r.Mes); return p ? p.y * 100 + p.m : 999999; };
+    const seen = new Map();
+    for (const r of state.vendas.slice().sort((a, b) => key(b) - key(a))) {   // latest sale first
+        const iso = toIsoDate(r.Aniversario);
+        if (!iso || +iso.slice(5, 7) !== m) continue;
+        const bd = +iso.slice(8, 10);
+        if (bd !== d && !(leapFix && bd === 29)) continue;
+        const who = norm(r.Cliente_Nome).trim() + '|' + String(r.Nif || '').trim();
+        if (!seen.has(who)) seen.set(who, r);
+    }
+    return [...seen.values()];
+}
+
+/** Shows the pop-up once a day, when there are birthdays (force: show it anyway) */
+function checkBirthdays(force = false) {
+    const today = isoDay(new Date());
+    if (!force && localStorage.getItem(BDAY_KEY) === today) return;
+    if (!state.vendas.length) return;                 // data not loaded yet: try again later
+    localStorage.setItem(BDAY_KEY, today);
+    const list = birthdaysToday();
+    if (!list.length) { if (force) toast('Não há aniversários hoje.'); return; }
+    const year = new Date().getFullYear();
+    $('#bdayTitle').textContent = list.length === 1 ? 'Aniversário hoje' : `${list.length} aniversários hoje`;
+    $('#bdayList').innerHTML = list.map(r => {
+        const by = +toIsoDate(r.Aniversario).slice(0, 4);
+        const age = by > 1900 && by < year ? ` · faz ${year - by} anos` : '';
+        const phones = [r.Telemovel_1, r.Telemovel_2].filter(Boolean)
+            .map(t => `<a class="btn" href="tel:${esc(String(t).replace(/\s/g, ''))}">📞 ${esc(t)}</a>`).join('');
+        const mail = r.Email ? `<a class="btn" href="mailto:${esc(r.Email)}">✉ Email</a>` : '';
+        return `<div class="bday">
+            <div class="bday-name">🎂 ${esc(r.Cliente_Nome || 'Cliente')}<span class="sub">${age}</span></div>
+            <div class="sub">${esc([r.Modelo, isOpen(r) ? 'Em aberto' : r.Mes].filter(Boolean).join(' · '))}</div>
+            <div class="bday-actions">${phones}${mail}<button class="btn ghost" data-open="${esc(r.ID)}">Ver ficha</button></div>
+        </div>`;
+    }).join('');
+    $$('#bdayList [data-open]').forEach(b => b.onclick = () => { $('#bdayModal').classList.add('hidden'); openCard(b.dataset.open); });
+    $('#bdayModal').classList.remove('hidden');
 }
 
 // ============================================================ settings & sync
@@ -941,6 +1063,10 @@ function wire() {
     $('#copyTargetsBtn').onclick = copyTargetsFromPreviousYear;
 
     $('#syncChip').onclick = openSettings;
+    $('#bdayClose').onclick = $('#bdayOk').onclick = () => $('#bdayModal').classList.add('hidden');
+    // the PC app may stay open for days; the phone app is resumed rather than reopened
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBirthdays(); });
+    setInterval(() => checkBirthdays(), 30 * 60 * 1000);
     $('#settingsClose').onclick = $('#settingsCancel').onclick = () => $('#settingsModal').classList.add('hidden');
     $('#settingsSave').onclick = saveSettings;
     $('#browseBtn').onclick = async () => {
@@ -959,7 +1085,8 @@ function wire() {
 
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
-            if (!$('#settingsModal').classList.contains('hidden')) $('#settingsModal').classList.add('hidden');
+            if (!$('#bdayModal').classList.contains('hidden')) $('#bdayModal').classList.add('hidden');
+            else if (!$('#settingsModal').classList.contains('hidden')) $('#settingsModal').classList.add('hidden');
             else if (state.card) closeCard();
         }
         if ((e.ctrlKey || e.metaKey) && e.key === 's' && state.card && state.card.editing) { e.preventDefault(); saveCard(); }
@@ -1033,6 +1160,7 @@ async function init() {
         lastStatus = await store.status();
         await loadAll();
         applyHash();
+        checkBirthdays();
     } catch (e) {
         fail(e.step ? e : new Error('Erro ao carregar dados: ' + e.message));
     }

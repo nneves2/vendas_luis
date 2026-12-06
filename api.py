@@ -32,11 +32,11 @@ HOST, PORT = '127.0.0.1', int(os.environ.get('VENDAS_PORT', 5000))
 BACKUPS_TO_KEEP = 60  # daily backups per file
 
 VENDAS_COLUMNS = [
-    'ID', 'Mes', 'VP', 'VU', 'VCL', 'VO', 'Cliente_Nome', 'Telemovel_1', 'Telemovel_2', 'Email',
+    'ID', 'Mes', 'VP', 'VCL', 'VO', 'Cliente_Nome', 'Telemovel_1', 'Telemovel_2', 'Email',
     'Modelo', 'Valor_Venda', 'Nif', 'Data_Encomenda', 'Car', 'Pagamento', 'Chassi', 'Matricula',
     'Data_de_Matricula', 'Data_Entrega', 'Comissao', 'Retoma_Marca_Modelo', 'Retoma_Matricula',
     'Retoma_Valor', 'Financeira', 'Valor_Financiado', 'Periodo', 'Mensalidade', 'Taxa',
-    'Contrato_Servicos', 'Obs', 'Retoma_Data_Avaliacao', 'Tipo_Cliente', 'Atividade', 'Aniversario',
+    'Contrato_Servicos', 'Obs', 'Retoma_Data_Avaliacao', 'Tipo_Cliente', 'Atividade', 'Aniversario', 'Propulsao',
 ]
 OBJETIVOS_COLUMNS = ['ID', 'Tipo', 'Ano', 'Mes', 'Metrica', 'Categoria', 'Valor', 'Obs']
 
@@ -414,6 +414,7 @@ def main():
         global WINDOW
         try:
             import webview  # native app window (pip install pywebview)
+            webview.settings['ALLOW_DOWNLOADS'] = True  # Exportar Excel (off by default in pywebview)
             WINDOW = webview.create_window('Mapa de Vendas', url, width=1360, height=900, min_size=(900, 600))
             webview.start()  # returns when the window is closed; the server thread dies with the process
             return
