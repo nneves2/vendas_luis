@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.02';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.03';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -198,9 +198,10 @@ function yearTotals(metric, cat, prop) {
     return map;
 }
 
-// ============================================================ monthly target prize
-// Per year, tiers in objetivos.csv (Tipo "Premio", Minimo = units from, Valor = prize for the month).
-// Units of a month = its sale cards (all categories). The prize is added to that month's commissions.
+// ============================================================ volume prize (prémio de volume)
+// Per year, tiers in objetivos.csv (Tipo "Premio", Minimo = from how many units, Valor = € per unit).
+// Units of a month = its sale cards (all categories); prize = units × the € per unit of the tier
+// reached (e.g. 8 units, tier 7-9 at 80 € = 640 €). Added to that month's commissions.
 const isPrize = o => o.Tipo === 'Premio';
 function prizeTiers(y) {
     return state.objetivos.filter(o => isPrize(o) && +o.Ano === y)
@@ -212,12 +213,12 @@ const prizeYears = () => [...new Set(state.objetivos.filter(isPrize).map(o => +o
 function monthCards(y, m) {
     return state.vendas.filter(r => { const p = parseMes(r.Mes); return p && p.y === y && p.m === m; }).length;
 }
-/** Prize for a number of units, and the next tier (or null) */
+/** Prize for n units: { unit: € per unit of the tier reached, value: n × unit, next: next tier or null } */
 function prizeFor(y, n) {
     const tiers = prizeTiers(y);
-    let cur = 0, next = null;
-    for (const t of tiers) { if (n >= t.min) cur = t.value; else { next = t; break; } }
-    return { value: cur, next };
+    let unit = 0, next = null;
+    for (const t of tiers) { if (n >= t.min) unit = t.value; else { next = t; break; } }
+    return { unit, value: n * unit, next };
 }
 function monthPrizes(y) { return MESES.map((_, i) => prizeFor(y, monthCards(y, i + 1)).value); }
 /** The prize belongs to total commissions only: not per category, propulsion or client type */
@@ -314,8 +315,8 @@ function renderKpis() {
     if (prizeTiers(y).length && cat === 'Total' && !propFiltered() && metric !== 'faturacao') {
         const n = monthCards(y, fm), pz = prizeFor(y, n);
         mSub += metric === 'comissao'
-            ? (pz.value ? `<span class="tile-sub">Inclui prémio objetivo de ${fmtEuro(pz.value)}</span>` : '')
-            : `<span class="tile-sub">Prémio objetivo: <b>${fmtEuro(pz.value)}</b>${pz.next ? ` · faltam ${pz.next.min - n} para ${fmtEuro(pz.next.value)}` : ''}</span>`;
+            ? (pz.value ? `<span class="tile-sub">Inclui prémio de volume de ${fmtEuro(pz.value)} (${n} × ${fmtEuro(pz.unit)})</span>` : '')
+            : `<span class="tile-sub">Prémio de volume: <b>${fmtEuro(pz.value)}</b>${pz.value ? ` (${n} × ${fmtEuro(pz.unit)})` : ''}${pz.next ? ` · faltam ${pz.next.min - n} para ${fmtEuro(pz.next.value)}/unidade` : ''}</span>`;
     }
     const t1 = `<div class="tile">
         <div class="tile-label">${MESES[fm - 1]} ${y} · ${M.label}${catTxt}</div>
@@ -404,7 +405,7 @@ function renderChart() {
     const hasPrize = !!prizes && prizes.some(v => v);
     if (single) series = [{ label: hasPrize ? 'Comissões das vendas' : 'Realizado', color: C('--primary'), base: true,
         data: hasPrize ? values.map((v, i) => v - prizes[i]) : values }];
-    if (hasPrize) series.push({ label: 'Prémio objetivo', color: '#9887ef', data: prizes });
+    if (hasPrize) series.push({ label: 'Prémio de volume', color: '#9887ef', data: prizes });
 
     $('#chartTitle').textContent = title;
     $('#chartLegend').innerHTML = series.map(s => `<span><i class="sw-bar" style="background:${s.color}"></i>${esc(s.label)}</span>`).join('')
@@ -960,32 +961,34 @@ function renderPrizes() {
     const first = tiers.length && tiers[0].min > 1
         ? `<tr class="dim-row"><td>Até ${tiers[0].min - 1}</td><td class="right num">${fmtEuro(0)}</td><td></td></tr>` : '';
     const months = MESES.map((m, i) => {
-        const n = monthCards(y, i + 1), v = prizeFor(y, n).value;
-        return `<tr><td>${m}</td><td class="right num">${n}</td><td class="right num">${v ? fmtEuro(v) : '—'}</td></tr>`;
+        const n = monthCards(y, i + 1), pz = prizeFor(y, n);
+        return `<tr><td>${m}</td><td class="right num">${n}</td><td class="right num">${pz.unit ? fmtEuro(pz.unit) : '—'}</td>
+            <td class="right num">${pz.value ? fmtEuro(pz.value) : '—'}</td></tr>`;
     }).join('');
     const total = monthPrizes(y).reduce((a, b) => a + b, 0);
     $('#prizeCard').innerHTML = `
-        <h2>Prémio objetivo mensal · ${y}</h2>
-        <p class="help" style="margin:4px 0 12px">Prémio do mês pelas unidades vendidas (fichas com mês de venda, todas as categorias).
-            Soma-se às comissões das vendas desse mês. Os escalões são definidos para cada ano.</p>
+        <h2>Prémio de volume · ${y}</h2>
+        <p class="help" style="margin:4px 0 12px">Por cada unidade vendida no mês (fichas com mês de venda, todas as categorias) recebe o
+            valor unitário do escalão atingido: ex. 8 unidades × 80 € = 640 €. Soma-se às comissões das vendas desse mês.
+            Os escalões são definidos para cada ano.</p>
         <div class="prize-layout">
             <div>
                 <table class="prize-table">
-                    <thead><tr><th>Unidades</th><th class="right">Prémio total</th><th></th></tr></thead>
+                    <thead><tr><th>Unidades</th><th class="right">Valor unitário</th><th></th></tr></thead>
                     <tbody>${tiers.length ? first + rows : `<tr><td colspan="3" class="empty">Sem prémio definido para ${y}.</td></tr>`}</tbody>
                 </table>
                 <form class="prize-form" id="prizeForm" autocomplete="off">
                     <label>A partir de <input class="input" name="Minimo" type="number" min="1" step="1" required placeholder="5"> unidades</label>
-                    <label>prémio <input class="input" name="Valor" inputmode="decimal" required placeholder="240"> €</label>
+                    <label>valor unitário <input class="input" name="Valor" inputmode="decimal" required placeholder="40"> €</label>
                     <button class="btn primary" type="submit">Adicionar</button>
                 </form>
                 <p class="help" style="margin:6px 0 0">Um escalão com as mesmas unidades substitui o anterior.</p>
             </div>
             <div>
                 <table class="prize-table">
-                    <thead><tr><th>Mês</th><th class="right">Unidades</th><th class="right">Prémio</th></tr></thead>
+                    <thead><tr><th>Mês</th><th class="right">Unidades</th><th class="right">Valor unitário</th><th class="right">Prémio</th></tr></thead>
                     <tbody>${months}</tbody>
-                    <tfoot><tr><td><b>Total ${y}</b></td><td></td><td class="right num"><b>${fmtEuro(total)}</b></td></tr></tfoot>
+                    <tfoot><tr><td><b>Total ${y}</b></td><td></td><td></td><td class="right num"><b>${fmtEuro(total)}</b></td></tr></tfoot>
                 </table>
             </div>
         </div>`;
@@ -998,7 +1001,7 @@ async function submitPrize(e) {
     const f = e.target, y = state.year;
     const min = Math.round(num(f.Minimo.value)), value = numInput(f.Valor.value);
     if (!(min >= 1)) { toast('Indique a partir de quantas unidades (1 ou mais).', 'err'); return; }
-    if (!Number.isFinite(value) || value < 0) { toast('Indique o valor do prémio.', 'err'); return; }
+    if (!Number.isFinite(value) || value < 0) { toast('Indique o valor por unidade.', 'err'); return; }
     const rec = { Tipo: 'Premio', Ano: String(y), Mes: '', Metrica: 'comissao', Categoria: 'Total', Minimo: String(min), Valor: String(value), Obs: '' };
     const same = state.objetivos.find(o => isPrize(o) && +o.Ano === y && Math.round(num(o.Minimo)) === min);
     try {
@@ -1011,7 +1014,7 @@ async function submitPrize(e) {
 }
 
 async function deletePrize(id) {
-    if (!confirm('Apagar este escalão do prémio?')) return;
+    if (!confirm('Apagar este escalão do prémio de volume?')) return;
     try {
         const res = await store.remove('objetivos', id);
         state.objetivos = state.objetivos.filter(o => o.ID !== id);
@@ -1389,6 +1392,16 @@ function runDailyBackup() {
 
 // ============================================================ settings & sync
 let lastStatus = null;
+/** PC only: the version published for the phone, when newer than this exe (shown as a banner) */
+let newerVersion = null;
+async function checkNewerVersion() {
+    if (window.VENDAS_MODE !== 'local') return;          // the phone version always loads the latest
+    try {
+        const r = await fetch('https://nneves2.github.io/vendas_luis/app.js', { cache: 'no-cache' });
+        const m = /APP_VERSION = '([^']+)'/.exec(await r.text());
+        if (m && parseFloat(m[1]) > parseFloat(APP_VERSION)) { newerVersion = m[1]; renderSyncChip(); }
+    } catch { /* offline: no check */ }
+}
 function renderSyncChip() {
     const st = lastStatus;
     if (!st) return;
@@ -1399,6 +1412,8 @@ function renderSyncChip() {
     const banners = [];
     if (missing) banners.push(`<div class="banner err">A pasta de dados <b>${esc(st.data_dir)}</b> não está acessível (o Google Drive está ligado?). Escolha outra pasta no botão no topo.</div>`);
     else if (!st.files.vendas.exists) banners.push(`<div class="banner">Não existe <b>vendas.csv</b> nesta pasta. Escolha a pasta certa no topo, ou adicione uma venda para criar o ficheiro.</div>`);
+    if (newerVersion) banners.push(`<div class="banner">Está a usar a versão <b>${esc(APP_VERSION)}</b> e já existe a <b>${esc(newerVersion)}</b>.
+        Feche esta janela e abra o <b>MapaVendas ${esc(newerVersion)}.exe</b> (no Ambiente de Trabalho ou na pasta do Google Drive).</div>`);
     if (conflicts) banners.push(`<div class="banner">Foram encontradas cópias em conflito na pasta de dados (${conflicts}): ${st.conflicts.map(esc).join(', ')}. Isto acontece quando duas pessoas gravam ao mesmo tempo — confira se falta alguma venda e depois apague essas cópias.</div>`);
     $('#banners').innerHTML = banners.join('');
 }
@@ -1611,6 +1626,7 @@ async function init() {
         applyHash();
         checkBirthdays();
         runDailyBackup();
+        checkNewerVersion();
     } catch (e) {
         fail(e.step ? e : new Error('Erro ao carregar dados: ' + e.message));
     }
