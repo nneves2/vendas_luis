@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.03';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.04';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -972,7 +972,7 @@ function renderPrizes() {
             valor unitário do escalão atingido: ex. 8 unidades × 80 € = 640 €. Soma-se às comissões das vendas desse mês.
             Os escalões são definidos para cada ano.</p>
         <div class="prize-layout">
-            <div>
+            <div class="table-wrap">
                 <table class="prize-table">
                     <thead><tr><th>Unidades</th><th class="right">Valor unitário</th><th></th></tr></thead>
                     <tbody>${tiers.length ? first + rows : `<tr><td colspan="3" class="empty">Sem prémio definido para ${y}.</td></tr>`}</tbody>
@@ -984,7 +984,7 @@ function renderPrizes() {
                 </form>
                 <p class="help" style="margin:6px 0 0">Um escalão com as mesmas unidades substitui o anterior.</p>
             </div>
-            <div>
+            <div class="table-wrap">
                 <table class="prize-table">
                     <thead><tr><th>Mês</th><th class="right">Unidades</th><th class="right">Valor unitário</th><th class="right">Prémio</th></tr></thead>
                     <tbody>${months}</tbody>
