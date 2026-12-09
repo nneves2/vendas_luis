@@ -51,6 +51,9 @@
             <label class="field-inline">Propulsão
                 <select class="select" id="propSelect"></select>
             </label>
+            <label class="field-inline">Tipo de cliente
+                <select class="select" id="tipoSelect"></select>
+            </label>
             <div class="grow"></div>
             <div class="segmented" id="viewSeg">
                 <button data-view="mensal" class="active">Mensal</button>
@@ -155,6 +158,7 @@
     <div class="modal">
         <div class="modal-head">
             <h2 id="saleTitle"></h2>
+            <button class="btn" id="salePdf" title="Exportar a ficha em PDF">PDF</button>
             <button class="btn" id="saleEdit">Editar</button>
             <button class="btn danger" id="saleDelete">Apagar</button>
             <button class="btn primary hidden" id="saleSave">Guardar</button>
@@ -201,7 +205,6 @@
 
 <datalist id="dl-Pagamento"></datalist>
 <datalist id="dl-Financeira"></datalist>
-<datalist id="dl-Tipo_Cliente"></datalist>
 <div id="toasts"></div>
 
 <!-- sign-in / file choice (phone version) -->

@@ -11,6 +11,7 @@ const MESES_CURTO = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Se
 const CATS = ['VP', 'VCL', 'VO'];   // one category per sale card (the old VU counts as VCL)
 const PROPULSOES = ['Gasolina', 'Diesel', 'Híbrido', 'Híbrido Plug-in', 'Elétrico'];
 const PROP_NONE = 'Sem indicação';
+const TIPOS_CLIENTE = ['Particular', 'Empresa', 'ENI'];
 // Chart colour per propulsion: fixed per entity (a filter never repaints the others).
 // Slots 1-5 of the validated categorical order for dark surfaces; grey for "not filled in".
 const PROP_COLORS = {
@@ -36,6 +37,7 @@ const state = {
     year: THIS_YEAR,
     metric: 'unidades',
     cat: 'Total',
+    tipo: 'Total',      // client-type filter (Vendas tab only): 'Total', one of TIPOS_CLIENTE or PROP_NONE
     prop: 'Total',      // propulsion filter (Vendas tab only): 'Total', one of PROPULSOES or PROP_NONE
     view: 'mensal',
     month: null,        // selected month (1-12) in the chart
@@ -116,15 +118,28 @@ function propOf(row) {
     const v = key(row.Propulsao);
     return v ? (PROPULSOES.find(p => key(p) === v) || '') : '';
 }
+/** Client type as one of TIPOS_CLIENTE (any case, common typos), or '' */
+function tipoOf(row) {
+    const v = norm(row.Tipo_Cliente).replace(/[^a-z]/g, '');
+    if (!v) return '';
+    if (v === 'eni') return 'ENI';
+    if (/^par?t?i?cular$/.test(v) || v === 'paricular') return 'Particular';
+    if (/^empr?e?s?a$/.test(v) || v === 'emprea') return 'Empresa';
+    return '';
+}
 /** One sale card = one unit, in total and per category */
 function units(row, cat = 'Total') { return hasCat(row, cat) ? 1 : 0; }
 function hasCat(row, cat) { return cat === 'Total' || catOf(row) === cat; }
-/** Propulsion filter of the Vendas tab (the Objetivos tab always counts every sale) */
+/** Propulsion and client-type filters of the Vendas tab (the Objetivos tab always counts every sale) */
 function propMatch(row) {
-    if (state.prop === 'Total' || state.tab !== 'vendas') return true;
-    return propOf(row) === (state.prop === PROP_NONE ? '' : state.prop);
+    if (state.tab !== 'vendas') return true;
+    if (state.prop !== 'Total' && propOf(row) !== (state.prop === PROP_NONE ? '' : state.prop)) return false;
+    if (state.tipo !== 'Total' && tipoOf(row) !== (state.tipo === PROP_NONE ? '' : state.tipo)) return false;
+    return true;
 }
-const propFiltered = () => state.prop !== 'Total' && state.tab === 'vendas';
+const propFiltered = () => (state.prop !== 'Total' || state.tipo !== 'Total') && state.tab === 'vendas';
+/** " · Diesel · Empresa" for titles */
+const extraFilterTxt = () => (state.prop === 'Total' ? '' : ` · ${state.prop}`) + (state.tipo === 'Total' ? '' : ` · ${state.tipo}`);
 function metricValue(row, metric, cat) {
     if (!propMatch(row)) return 0;
     if (metric === 'unidades') return units(row, cat);
@@ -246,7 +261,7 @@ function progressBar(value, target, pace = null) {
 function renderKpis() {
     const { year: y, metric, cat } = state;
     const M = METRICS[metric];
-    const catTxt = (cat === 'Total' ? '' : ` · ${cat}`) + (state.prop === 'Total' ? '' : ` · ${state.prop}`);
+    const catTxt = (cat === 'Total' ? '' : ` · ${cat}`) + extraFilterTxt();
     const months = monthTotals(y, metric, cat);
 
     // Tile 1: month in focus
@@ -327,7 +342,7 @@ function renderChart() {
         title = `${M.label} por mês · ${y}`;
     }
     if (cat !== 'Total') title += ` · ${cat}`;
-    if (state.prop !== 'Total') title += ` · ${state.prop}`;
+    title += extraFilterTxt();
     const hasTargets = targets.some(t => t !== null);
     const selIdx = view === 'anual' ? labels.indexOf(String(y)) : (state.month ? state.month - 1 : -1);
     const css = getComputedStyle(document.documentElement);
@@ -485,7 +500,7 @@ function tableRows() {
     let caption;
     if (!term) {       // category / propulsion filters first, so the counts below match the table
         if (state.cat !== 'Total') rows = rows.filter(r => hasCat(r, state.cat) || isOpen(r));
-        if (state.prop !== 'Total') rows = rows.filter(propMatch);
+        if (propFiltered()) rows = rows.filter(propMatch);
     }
     if (term) {
         rows = rows.filter(r => SEARCH_FIELDS.some(f => norm(r[f]).includes(term)));
@@ -501,7 +516,7 @@ function tableRows() {
         const open = rows.filter(isOpen).length;
         caption = `${rows.length - open} venda(s) em ${state.year}` + (open ? ` + ${open} em aberto` : '');
     }
-    if (!term) caption += (state.cat !== 'Total' ? ` · ${state.cat}` : '') + (state.prop !== 'Total' ? ` · ${state.prop}` : '');
+    if (!term) caption += (state.cat !== 'Total' ? ` · ${state.cat}` : '') + extraFilterTxt();
     const key = r => { const p = parseMes(r.Mes); return p ? p.y * 100 + p.m : 999999; }; // open first
     rows = rows.slice().sort((a, b) => key(b) - key(a) || norm(a.Cliente_Nome).localeCompare(norm(b.Cliente_Nome)));
     return { rows, caption };
@@ -541,7 +556,7 @@ function renderTable() {
 // ============================================================ sale card
 const SECTIONS = [
     { title: 'Cliente', fields: [
-        ['Cliente_Nome', 'Nome', 'text', 'wide'], ['Nif', 'NIF'], ['Tipo_Cliente', 'Tipo de cliente', 'list'],
+        ['Cliente_Nome', 'Nome', 'text', 'wide'], ['Nif', 'NIF'], ['Tipo_Cliente', 'Tipo de cliente', 'tipo'],
         ['Telemovel_1', 'Telemóvel 1', 'tel'], ['Telemovel_2', 'Telemóvel 2', 'tel'],
         ['Email', 'Email', 'email', 'wide'], ['Atividade', 'Atividade'], ['Aniversario', 'Aniversário', 'date'],
     ] },
@@ -567,7 +582,7 @@ const SECTIONS = [
 ];
 
 function fillDatalists() {
-    for (const key of ['Pagamento', 'Financeira', 'Tipo_Cliente']) {
+    for (const key of ['Pagamento', 'Financeira']) {
         const counts = new Map();
         state.vendas.forEach(r => { const v = String(r[key] || '').trim(); if (v) counts.set(v.toUpperCase(), (counts.get(v.toUpperCase()) || 0) + 1); });
         const top = [...counts.entries()].filter(([, c]) => c > 1).sort((a, b) => b[1] - a[1]).map(([v]) => v);
@@ -587,6 +602,7 @@ function viewValue(rec, key, type) {
         case 'mes': return isOpen(rec) ? '<span class="badge open">Em aberto</span>' : esc(v);
         case 'cat': { const c = catOf(rec); return c ? `<span class="badge">${c}</span>` : ''; }
         case 'prop': return esc(propOf(rec) || v);
+        case 'tipo': return esc(tipoOf(rec) || v);
         default: return esc(v);
     }
 }
@@ -618,9 +634,10 @@ function editInput(rec, key, type) {
             const cur = catOf(rec);
             return `<select ${attr}><option value=""></option>${CATS.map(c => `<option${c === cur ? ' selected' : ''}>${c}</option>`).join('')}</select>`;
         }
-        case 'prop': {
-            const cur = propOf(rec) || String(v).trim();     // an unknown old value is kept as an option
-            const opts = PROPULSOES.includes(cur) || !cur ? PROPULSOES : [...PROPULSOES, cur];
+        case 'prop': case 'tipo': {
+            const list = type === 'prop' ? PROPULSOES : TIPOS_CLIENTE;
+            const cur = (type === 'prop' ? propOf(rec) : tipoOf(rec)) || String(v).trim();   // an unknown old value is kept as an option
+            const opts = list.includes(cur) || !cur ? list : [...list, cur];
             return `<select ${attr}><option value=""></option>${opts.map(p => `<option${p === cur ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select>`;
         }
         default: return `<input ${attr} value="${esc(v)}">`;
@@ -633,6 +650,7 @@ function renderCard() {
     $('#saleTitle').textContent = c.isNew ? 'Nova venda' : (rec.Cliente_Nome || 'Venda');
     $('#saleEdit').classList.toggle('hidden', c.editing);
     $('#saleDelete').classList.toggle('hidden', c.editing || c.isNew);
+    $('#salePdf').classList.toggle('hidden', c.editing || c.isNew);
     $('#saleSave').classList.toggle('hidden', !c.editing);
     $('#saleCancel').classList.toggle('hidden', !c.editing);
     $('#saleForm').innerHTML = SECTIONS.map(s => `<div class="section"><h3>${s.title}</h3><div class="fields">${
@@ -921,7 +939,139 @@ async function saveFile(blob, name) {
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-    toast(`Excel exportado: ${name}`, 'good');
+    toast(`Ficheiro exportado: ${name}`, 'good');
+}
+
+// ============================================================ sale card as PDF
+const PDF_LIB = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+const PDF_C = { red: '#b3262d', redLight: '#fbe9e9', rule: '#f0c8c8', text: '#2b2b2b', dim: '#7d6b6b', mark: '#c8102e' };
+
+function loadLib(src, ready) {
+    if (ready()) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => (ready() ? resolve() : reject(new Error('Biblioteca não carregou.')));
+        s.onerror = () => reject(new Error('Sem ligação à internet para gerar o ficheiro.'));
+        document.body.appendChild(s);
+    });
+}
+/** The standard PDF fonts only have Latin-1 (+ €): replace what they can't draw */
+function pdfText(v) {
+    return String(v ?? '').replace(/[\u00A0\u202F\u2007]/g, ' ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
+        .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\n\x20-\xFF€]/g, '').trim();
+}
+/** Plain-text value of a card field, as shown in the card */
+function pdfValue(rec, key, type) {
+    const v = rec[key];
+    switch (type) {
+        case 'money': return pdfText(Number.isFinite(num(v)) ? fmtEuro(num(v), 2) : v);
+        case 'percent': { const p = taxaPct(v); return Number.isFinite(p) ? pdfText(fmtNum(p, 2) + '%') : ''; }
+        case 'int': return pdfText(Number.isFinite(num(v)) ? fmtNum(num(v)) : v);
+        case 'date': { const iso = toIsoDate(v); return iso ? fromIsoDate(iso) : pdfText(v); }
+        case 'mes': return isOpen(rec) ? 'Em aberto' : pdfText(v);
+        case 'cat': return catOf(rec);
+        case 'prop': return propOf(rec) || pdfText(v);
+        case 'tipo': return tipoOf(rec) || pdfText(v);
+        default: return pdfText(v);
+    }
+}
+/** The double chevron, as a filled shape: (cx, top) = apex of the upper one, w = width */
+function pdfChevrons(doc, cx, top, w) {
+    const s = w * 0.27, t = w * 0.155, gap = w * 0.075;   // slope height, arm thickness, gap
+    const one = y0 => {
+        const pts = [[cx, y0], [cx + w / 2, y0 + s], [cx + w / 2, y0 + s + t], [cx, y0 + t], [cx - w / 2, y0 + s + t], [cx - w / 2, y0 + s]];
+        const deltas = pts.slice(1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]]);
+        doc.lines(deltas, pts[0][0], pts[0][1], [1, 1], 'F', true);
+    };
+    one(top);
+    one(top + t + gap);
+}
+function pdfWatermark(doc) {
+    doc.saveGraphicsState();
+    doc.setGState(new doc.GState({ opacity: 0.05 }));
+    doc.setFillColor(PDF_C.mark);
+    pdfChevrons(doc, 105, 118, 150);
+    doc.restoreGraphicsState();
+}
+
+async function exportCardPdf() {
+    const rec = state.card && state.card.record;
+    if (!rec) return;
+    try { await loadLib(PDF_LIB, () => window.jspdf && window.jspdf.jsPDF); }
+    catch (e) { toast(e.message, 'err'); return; }
+    const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, H = 297, M = 16, colW = (W - 2 * M - 8) / 2;
+    const name = pdfText(rec.Cliente_Nome) || 'Cliente';
+    const today = fromIsoDate(isoDay(new Date()));
+
+    // header: light red band, small chevrons, client, salesperson
+    pdfWatermark(doc);
+    doc.setFillColor(PDF_C.redLight); doc.rect(0, 0, W, 40, 'F');
+    doc.setFillColor(PDF_C.red); doc.rect(0, 40, W, 1.2, 'F');
+    doc.setFillColor(PDF_C.red); pdfChevrons(doc, M + 8, 12, 16);
+    doc.setTextColor(PDF_C.red); doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+    doc.text('FICHA DE VENDA', M + 21, 14);
+    doc.setTextColor(PDF_C.text); doc.setFontSize(17);
+    doc.text(doc.splitTextToSize(name, 110)[0], M + 21, 23);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.dim);
+    const sub = [pdfValue(rec, 'Mes', 'mes'), pdfText(rec.Modelo)].filter(Boolean).join('  ·  ');
+    doc.text(doc.splitTextToSize(sub, 120)[0] || '', M + 21, 30);
+    doc.setTextColor(PDF_C.text); doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
+    doc.text('Luís Alves', W - M, 15, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.red);
+    doc.text('Citroën', W - M, 21, { align: 'right' });
+    doc.setTextColor(PDF_C.dim); doc.setFontSize(8);
+    doc.text(`Emitido em ${today}`, W - M, 30, { align: 'right' });
+
+    let y = 49;
+    const newPage = () => { doc.addPage(); pdfWatermark(doc); y = 20; };
+    const fits = h => { if (y + h > H - 17) newPage(); };
+
+    for (const sec of SECTIONS) {
+        const fields = sec.fields.map(([key, label, type = 'text', size]) => ({ label, value: pdfValue(rec, key, type), wide: size === 'wide' || type === 'textarea' }))
+            .filter(f => f.value);
+        if (!fields.length) continue;
+        fits(20);
+        doc.setFillColor(PDF_C.redLight); doc.roundedRect(M, y - 5.5, W - 2 * M, 8, 1.5, 1.5, 'F');
+        doc.setFillColor(PDF_C.red); doc.rect(M, y - 5.5, 1.4, 8, 'F');
+        doc.setTextColor(PDF_C.red); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
+        doc.text(sec.title.toUpperCase(), M + 5, y);
+        y += 7.5;
+        // two columns; a wide field takes the whole row
+        for (let i = 0; i < fields.length;) {
+            const row = fields[i].wide || !fields[i + 1] || fields[i + 1].wide ? [fields[i]] : [fields[i], fields[i + 1]];
+            const width = row.length === 1 && row[0].wide ? W - 2 * M : colW;
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+            const lines = row.map(f => doc.splitTextToSize(f.value, width));
+            const h = 4.4 + Math.max(...lines.map(l => l.length)) * 4.2;
+            fits(h + 2);
+            row.forEach((f, k) => {
+                const x = M + k * (colW + 8);
+                doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(PDF_C.dim);
+                doc.text(f.label.toUpperCase(), x, y);
+                doc.setFontSize(10); doc.setTextColor(PDF_C.text);
+                doc.text(lines[k], x, y + 4.4);
+            });
+            y += h;
+            doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.2); doc.line(M, y - 2, W - M, y - 2);
+            y += 1.6;
+            i += row.length;
+        }
+        y += 3;
+    }
+
+    // footer on every page
+    const pages = doc.getNumberOfPages();
+    for (let p = 1; p <= pages; p++) {
+        doc.setPage(p);
+        doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.3); doc.line(M, H - 14, W - M, H - 14);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(PDF_C.dim);
+        doc.text('Luís Alves  ·  Citroën', M, H - 9);
+        doc.text(`Página ${p} de ${pages}`, W - M, H - 9, { align: 'right' });
+    }
+    const file = `Ficha ${name} ${pdfValue(rec, 'Mes', 'mes')}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+    await saveFile(doc.output('blob'), file + '.pdf');
 }
 
 // ============================================================ birthdays
@@ -931,7 +1081,7 @@ async function saveFile(blob, name) {
 const BDAY_KEY = 'mapaVendas.aniversarios';
 const BDAY_SNOOZE_MIN = 60;
 const BDAY_SUBJECT = 'Feliz Aniversário';
-const bdayText = nome => `Olá ${nome},\nA Auto Benfica, na pessoa de Luís Alves, deseja-lhe um Feliz Aniversário! 🎂`;
+const bdayText = nome => `Olá ${nome},\nMuitos Parabéns! Votos de um excelente aniversário.\nLuís Alves, Citroën`;
 const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const clientKey = r => norm(r.Cliente_Nome).trim() + '|' + String(r.Nif || '').trim();
 const firstName = n => { const w = String(n || '').trim().split(/\s+/)[0] || ''; return w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ''; };
@@ -1168,6 +1318,9 @@ function wire() {
     $('#propSelect').innerHTML = ['Total', ...PROPULSOES, PROP_NONE]
         .map(p => `<option value="${esc(p)}">${p === 'Total' ? 'Todas' : esc(p)}</option>`).join('');
     $('#propSelect').onchange = e => { state.prop = e.target.value; renderKpis(); renderChart(); renderTable(); };
+    $('#tipoSelect').innerHTML = ['Total', ...TIPOS_CLIENTE, PROP_NONE]
+        .map(p => `<option value="${esc(p)}">${p === 'Total' ? 'Todos' : esc(p)}</option>`).join('');
+    $('#tipoSelect').onchange = e => { state.tipo = e.target.value; renderKpis(); renderChart(); renderTable(); };
 
     let searchTimer;
     $('#search').oninput = e => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.search = e.target.value; renderTable(); }, 120); };
@@ -1185,6 +1338,7 @@ function wire() {
     };
     $('#saleSave').onclick = saveCard;
     $('#saleDelete').onclick = deleteCard;
+    $('#salePdf').onclick = exportCardPdf;
     $('#saleClose').onclick = () => closeCard();
     $('#saleModal').onclick = e => { if (e.target.id === 'saleModal') closeCard(); };
 
