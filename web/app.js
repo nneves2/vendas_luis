@@ -1041,7 +1041,7 @@ async function exportCardPdf() {
     doc.setTextColor(PDF_C.text); doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
     doc.text('Luís Alves', W - M, 15, { align: 'right' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.red);
-    doc.text('Citroën', W - M, 21, { align: 'right' });
+    doc.text('Auto Benfica', W - M, 21, { align: 'right' });
     doc.setTextColor(PDF_C.dim); doc.setFontSize(8);
     doc.text(`Emitido em ${today}`, W - M, 30, { align: 'right' });
 
@@ -1088,7 +1088,7 @@ async function exportCardPdf() {
         doc.setPage(p);
         doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.3); doc.line(M, H - 14, W - M, H - 14);
         doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(PDF_C.dim);
-        doc.text('Luís Alves  ·  Citroën', M, H - 9);
+        doc.text('Luís Alves  ·  Auto Benfica', M, H - 9);
         doc.text(`Página ${p} de ${pages}`, W - M, H - 9, { align: 'right' });
     }
     const file = `Ficha ${name} ${pdfValue(rec, 'Mes', 'mes')}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
