@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.01';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.02';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -179,6 +179,7 @@ function monthTotals(year, metric, cat, prop) {
         const p = parseMes(r.Mes);
         if (p && p.y === year) arr[p.m - 1] += metricValue(r, metric, cat);
     }
+    if (prizeApplies(metric, cat, prop)) monthPrizes(year).forEach((v, i) => { arr[i] += v; });
     return arr;
 }
 function yearTotals(metric, cat, prop) {
@@ -188,7 +189,40 @@ function yearTotals(metric, cat, prop) {
         const p = parseMes(r.Mes);
         if (p) map.set(p.y, (map.get(p.y) || 0) + metricValue(r, metric, cat));
     }
+    if (prizeApplies(metric, cat, prop)) {
+        for (const y of new Set([...map.keys(), ...prizeYears()])) {
+            const t = monthPrizes(y).reduce((a, b) => a + b, 0);
+            if (t) map.set(y, (map.get(y) || 0) + t);
+        }
+    }
     return map;
+}
+
+// ============================================================ monthly target prize
+// Per year, tiers in objetivos.csv (Tipo "Premio", Minimo = units from, Valor = prize for the month).
+// Units of a month = its sale cards (all categories). The prize is added to that month's commissions.
+const isPrize = o => o.Tipo === 'Premio';
+function prizeTiers(y) {
+    return state.objetivos.filter(o => isPrize(o) && +o.Ano === y)
+        .map(o => ({ id: o.ID, min: Math.round(num(o.Minimo)), value: n0(o.Valor) }))
+        .filter(t => t.min > 0).sort((a, b) => a.min - b.min);
+}
+const prizeYears = () => [...new Set(state.objetivos.filter(isPrize).map(o => +o.Ano))];
+/** Sale cards in a month, whatever the filters */
+function monthCards(y, m) {
+    return state.vendas.filter(r => { const p = parseMes(r.Mes); return p && p.y === y && p.m === m; }).length;
+}
+/** Prize for a number of units, and the next tier (or null) */
+function prizeFor(y, n) {
+    const tiers = prizeTiers(y);
+    let cur = 0, next = null;
+    for (const t of tiers) { if (n >= t.min) cur = t.value; else { next = t; break; } }
+    return { value: cur, next };
+}
+function monthPrizes(y) { return MESES.map((_, i) => prizeFor(y, monthCards(y, i + 1)).value); }
+/** The prize belongs to total commissions only: not per category, propulsion or client type */
+function prizeApplies(metric, cat, prop) {
+    return metric === 'comissao' && cat === 'Total' && prop === undefined && !propFiltered();
 }
 function yearsAvailable() {
     const ys = new Set([THIS_YEAR]);
@@ -276,6 +310,13 @@ function renderKpis() {
             ${progressBar(mVal, mTgt)}
             ${left > 0 ? `<span class="status warn">● Faltam ${fmtMetric(left, metric)}</span>` : `<span class="status good">✓ Objetivo atingido</span>`}`;
     }
+    // monthly prize: commissions say how much of it is prize; units say how far the next tier is
+    if (prizeTiers(y).length && cat === 'Total' && !propFiltered() && metric !== 'faturacao') {
+        const n = monthCards(y, fm), pz = prizeFor(y, n);
+        mSub += metric === 'comissao'
+            ? (pz.value ? `<span class="tile-sub">Inclui prémio objetivo de ${fmtEuro(pz.value)}</span>` : '')
+            : `<span class="tile-sub">Prémio objetivo: <b>${fmtEuro(pz.value)}</b>${pz.next ? ` · faltam ${pz.next.min - n} para ${fmtEuro(pz.next.value)}` : ''}</span>`;
+    }
     const t1 = `<div class="tile">
         <div class="tile-label">${MESES[fm - 1]} ${y} · ${M.label}${catTxt}</div>
         <div class="tile-value num">${fmtMetric(mVal, metric)}${mTgt ? ` <small>/ ${fmtMetric(mTgt, metric)}</small>` : ''}</div>
@@ -358,7 +399,12 @@ function renderChart() {
             .filter(s => s.data.some(v => v))
         : [];
     const single = !series.length;
-    if (single) series = [{ label: 'Realizado', color: C('--primary'), data: values }];
+    const prizes = prizeApplies(metric, cat, undefined)
+        ? (view === 'anual' ? labels.map(l => monthPrizes(+l).reduce((a, b) => a + b, 0)) : monthPrizes(y)) : null;
+    const hasPrize = !!prizes && prizes.some(v => v);
+    if (single) series = [{ label: hasPrize ? 'Comissões das vendas' : 'Realizado', color: C('--primary'), base: true,
+        data: hasPrize ? values.map((v, i) => v - prizes[i]) : values }];
+    if (hasPrize) series.push({ label: 'Prémio objetivo', color: '#9887ef', data: prizes });
 
     $('#chartTitle').textContent = title;
     $('#chartLegend').innerHTML = series.map(s => `<span><i class="sw-bar" style="background:${s.color}"></i>${esc(s.label)}</span>`).join('')
@@ -374,7 +420,7 @@ function renderChart() {
         label: s.label,
         data: s.data,
         stack: 'realizado',
-        backgroundColor: s.data.map((_, i) => (single
+        backgroundColor: s.data.map((_, i) => (single && s.base
             ? (i === selIdx ? C('--primary-soft') : C('--primary'))
             : (selIdx >= 0 && i !== selIdx ? s.color + '59' : s.color))),   // a selected month dims the others
         borderRadius: ctx => (topOf(ctx.dataIndex) === k ? { topLeft: 4, topRight: 4 } : 0),
@@ -461,7 +507,7 @@ function renderChart() {
                         footer: items => {
                             if (!items.length) return '';
                             const i = items[0].dataIndex;
-                            const lines = single ? [] : [`Total: ${fmt(values[i])}`];
+                            const lines = series.length > 1 ? [`Total: ${fmt(values[i])}`] : [];
                             if (targets[i]) lines.push(`${Math.round(values[i] / targets[i] * 100)}% do objetivo`);
                             return lines;
                         },
@@ -786,7 +832,8 @@ function targetActual(o) {
 function renderTargets() {
     const y = state.year;
     $('#objListTitle').textContent = `Objetivos de ${y}`;
-    const list = state.objetivos.filter(o => +o.Ano === y).sort((a, b) =>
+    renderPrizes();
+    const list = state.objetivos.filter(o => +o.Ano === y && !isPrize(o)).sort((a, b) =>
         (a.Tipo === 'Anual' ? 0 : 1) - (b.Tipo === 'Anual' ? 0 : 1) || (+a.Mes || 0) - (+b.Mes || 0) || a.Metrica.localeCompare(b.Metrica));
     if (!list.length) {
         $('#objBody').innerHTML = `<tr><td colspan="7" class="empty">Ainda não há objetivos para ${y}. Crie o primeiro no formulário ao lado.</td></tr>`;
@@ -881,7 +928,8 @@ async function deleteTarget(id) {
 async function copyTargetsFromPreviousYear() {
     const y = state.year, prev = state.objetivos.filter(o => +o.Ano === y - 1);
     if (!prev.length) { toast(`Não há objetivos em ${y - 1} para copiar.`, 'err'); return; }
-    const exists = o => state.objetivos.some(x => +x.Ano === y && x.Tipo === o.Tipo && (x.Mes || '') === (o.Mes || '') && x.Metrica === o.Metrica && objCat(x) === objCat(o));
+    const exists = o => state.objetivos.some(x => +x.Ano === y && x.Tipo === o.Tipo && (x.Mes || '') === (o.Mes || '') && x.Metrica === o.Metrica && objCat(x) === objCat(o)
+        && (!isPrize(o) || Math.round(num(x.Minimo)) === Math.round(num(o.Minimo))));
     const todo = prev.filter(o => !exists(o));
     if (!todo.length) { toast(`Os objetivos de ${y - 1} já existem em ${y}.`); return; }
     if (!confirm(`Copiar ${todo.length} objetivo(s) de ${y - 1} para ${y}?`)) return;
@@ -894,6 +942,81 @@ async function copyTargetsFromPreviousYear() {
         }
         renderAll();
         toast(`${todo.length} objetivo(s) copiados.`, 'good');
+    } catch (e) { fail(e); }
+}
+
+// ---- prize tiers editor (Objetivos tab)
+function renderPrizes() {
+    const y = state.year;
+    const tiers = prizeTiers(y);
+    const range = (t, i) => {
+        const next = tiers[i + 1];
+        if (!next) return `${t.min} ou mais`;
+        return next.min - 1 > t.min ? `De ${t.min} a ${next.min - 1}` : `${t.min}`;
+    };
+    const rows = tiers.map((t, i) => `<tr>
+            <td><b>${range(t, i)}</b></td><td class="right num">${fmtEuro(t.value)}</td>
+            <td style="text-align:right"><button class="btn ghost danger" data-del-prize="${esc(t.id)}">Apagar</button></td></tr>`).join('');
+    const first = tiers.length && tiers[0].min > 1
+        ? `<tr class="dim-row"><td>Até ${tiers[0].min - 1}</td><td class="right num">${fmtEuro(0)}</td><td></td></tr>` : '';
+    const months = MESES.map((m, i) => {
+        const n = monthCards(y, i + 1), v = prizeFor(y, n).value;
+        return `<tr><td>${m}</td><td class="right num">${n}</td><td class="right num">${v ? fmtEuro(v) : '—'}</td></tr>`;
+    }).join('');
+    const total = monthPrizes(y).reduce((a, b) => a + b, 0);
+    $('#prizeCard').innerHTML = `
+        <h2>Prémio objetivo mensal · ${y}</h2>
+        <p class="help" style="margin:4px 0 12px">Prémio do mês pelas unidades vendidas (fichas com mês de venda, todas as categorias).
+            Soma-se às comissões das vendas desse mês. Os escalões são definidos para cada ano.</p>
+        <div class="prize-layout">
+            <div>
+                <table class="prize-table">
+                    <thead><tr><th>Unidades</th><th class="right">Prémio total</th><th></th></tr></thead>
+                    <tbody>${tiers.length ? first + rows : `<tr><td colspan="3" class="empty">Sem prémio definido para ${y}.</td></tr>`}</tbody>
+                </table>
+                <form class="prize-form" id="prizeForm" autocomplete="off">
+                    <label>A partir de <input class="input" name="Minimo" type="number" min="1" step="1" required placeholder="5"> unidades</label>
+                    <label>prémio <input class="input" name="Valor" inputmode="decimal" required placeholder="240"> €</label>
+                    <button class="btn primary" type="submit">Adicionar</button>
+                </form>
+                <p class="help" style="margin:6px 0 0">Um escalão com as mesmas unidades substitui o anterior.</p>
+            </div>
+            <div>
+                <table class="prize-table">
+                    <thead><tr><th>Mês</th><th class="right">Unidades</th><th class="right">Prémio</th></tr></thead>
+                    <tbody>${months}</tbody>
+                    <tfoot><tr><td><b>Total ${y}</b></td><td></td><td class="right num"><b>${fmtEuro(total)}</b></td></tr></tfoot>
+                </table>
+            </div>
+        </div>`;
+    $('#prizeForm').onsubmit = submitPrize;
+    $$('#prizeCard [data-del-prize]').forEach(b => b.onclick = () => deletePrize(b.dataset.delPrize));
+}
+
+async function submitPrize(e) {
+    e.preventDefault();
+    const f = e.target, y = state.year;
+    const min = Math.round(num(f.Minimo.value)), value = numInput(f.Valor.value);
+    if (!(min >= 1)) { toast('Indique a partir de quantas unidades (1 ou mais).', 'err'); return; }
+    if (!Number.isFinite(value) || value < 0) { toast('Indique o valor do prémio.', 'err'); return; }
+    const rec = { Tipo: 'Premio', Ano: String(y), Mes: '', Metrica: 'comissao', Categoria: 'Total', Minimo: String(min), Valor: String(value), Obs: '' };
+    const same = state.objetivos.find(o => isPrize(o) && +o.Ano === y && Math.round(num(o.Minimo)) === min);
+    try {
+        const res = same ? await store.update('objetivos', same.ID, rec) : await store.create('objetivos', rec);
+        state.objetivos = state.objetivos.filter(o => o.ID !== res.record.ID).concat(res.record);
+        state.versions.objetivos = res.version;
+        renderAll();
+        toast(same ? 'Escalão atualizado.' : 'Escalão adicionado.', 'good');
+    } catch (err) { fail(err); }
+}
+
+async function deletePrize(id) {
+    if (!confirm('Apagar este escalão do prémio?')) return;
+    try {
+        const res = await store.remove('objetivos', id);
+        state.objetivos = state.objetivos.filter(o => o.ID !== id);
+        state.versions.objetivos = res.version;
+        renderAll();
     } catch (e) { fail(e); }
 }
 

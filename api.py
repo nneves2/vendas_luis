@@ -38,7 +38,7 @@ VENDAS_COLUMNS = [
     'Retoma_Valor', 'Financeira', 'Valor_Financiado', 'Periodo', 'Mensalidade', 'Taxa',
     'Contrato_Servicos', 'Obs', 'Retoma_Data_Avaliacao', 'Tipo_Cliente', 'Atividade', 'Aniversario', 'Propulsao',
 ]
-OBJETIVOS_COLUMNS = ['ID', 'Tipo', 'Ano', 'Mes', 'Metrica', 'Categoria', 'Valor', 'Obs']
+OBJETIVOS_COLUMNS = ['ID', 'Tipo', 'Ano', 'Mes', 'Metrica', 'Categoria', 'Valor', 'Obs', 'Minimo']
 
 
 def log(level, message):

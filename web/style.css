@@ -278,3 +278,17 @@ td.right, th.right { text-align: right; white-space: nowrap; }
 /* exported file choice (phone) */
 .file-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .file-actions .btn { padding: 12px; font-size: 15px; justify-content: center; }
+
+/* monthly target prize (Objetivos tab) */
+.prize-card { padding: 18px; margin-top: 20px; }
+.prize-card h2 { margin: 0; font-size: 15px; }
+.prize-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.prize-table { width: 100%; }
+.prize-table td, .prize-table th { padding: 6px 10px; }
+.prize-table tbody tr { cursor: default; }
+.prize-table .dim-row td { color: var(--text-dim); }
+.prize-table tfoot td { border-top: 1px solid var(--border); padding-top: 8px; }
+.prize-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; font-size: 13px; color: var(--text-dim); }
+.prize-form label { display: inline-flex; align-items: center; gap: 6px; }
+.prize-form .input { width: 80px; }
+@media (max-width: 760px) { .prize-layout { grid-template-columns: 1fr; } }

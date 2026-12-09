@@ -81,7 +81,7 @@ const TABLE_FILES = {
     },
     objetivos: {
         file: 'objetivos.csv',
-        columns: ['ID', 'Tipo', 'Ano', 'Mes', 'Metrica', 'Categoria', 'Valor', 'Obs'],
+        columns: ['ID', 'Tipo', 'Ano', 'Mes', 'Metrica', 'Categoria', 'Valor', 'Obs', 'Minimo'],
     },
 };
 
