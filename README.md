@@ -20,8 +20,11 @@ On first run, click the folder chip at the top right and pick the data folder
 ## Build the .exe
 
 ```bash
-.venv\Scripts\python -m PyInstaller --noconfirm --clean vendas.spec    # -> dist\MapaVendas 2.0.exe
+.venv\Scripts\python tools\release.py    # -> dist\MapaVendas <versão>.exe, copied to the Desktop and G:\My Drive\vendas_luis
 ```
+
+The version is `APP_VERSION` in `web/app.js` (2.01, 2.02, …): bump it for every release. It is shown in
+*Pasta de dados* (PC and phone) and names the exe; older `MapaVendas *.exe` in those two folders go to the Recycle Bin.
 
 ## Data folder
 
@@ -50,6 +53,7 @@ If Google Drive creates conflict copies (`vendas (1).csv`), the app shows a warn
 | `web/manifest.webmanifest`, `web/sw.js` | installable phone app (PWA) and offline app shell |
 | `.github/workflows/pages.yml` | publishes `web/` to GitHub Pages on every push to main (no data there) |
 | `instructions.txt` | setup guide for the end user (Portuguese): Drive folder, PC app, phone |
+| `tools/release.py` | builds the exe and copies it to the Desktop and the Drive folder (see Build) |
 | `tools/vu_to_vcl.py` | one-off: moves the old VU category to VCL in `vendas.csv` / `objetivos.csv` (report-only unless `--apply`) |
 | `tools/repair_data.py` | fixes garbled accents / spaces in an existing `vendas.csv` (report-only unless `--apply`) |
 | `vendas.spec` | PyInstaller build |

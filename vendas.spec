@@ -1,8 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Build:  .venv\Scripts\pyinstaller vendas.spec   ->  dist\MapaVendas.exe
+# Build:  .venv\Scripts\python tools\release.py   (or: pyinstaller vendas.spec  ->  dist\MapaVendas <versão>.exe)
 # The web UI (web/) is bundled inside the exe; the CSV files stay in the data folder.
 
-VERSION = '2.0'
+import re
+VERSION = re.search(r"APP_VERSION = '([^']+)'", open('web/app.js', encoding='utf-8').read()).group(1)   # one version number, in web/app.js
 
 a = Analysis(
     ['api.py'],
