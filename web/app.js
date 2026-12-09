@@ -926,20 +926,41 @@ function exportExcel() {
     document.body.appendChild(s);
 }
 
-/** Phone: the share sheet (save to Drive / Files, send by WhatsApp or email). PC: a normal download. */
+/** PC: a normal download. Phone: a choice of Abrir / Partilhar / Guardar (the tap on the choice
+ *  also lets the phone open the share sheet, even when making the file took a while). */
 async function saveFile(blob, name) {
+    if (!matchMedia('(pointer: coarse)').matches) return downloadFile(blob, name);
     const file = new File([blob], name, { type: blob.type });
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: name }); return; }
-        catch (e) { if (e.name === 'AbortError') return; }   // otherwise fall back to a download
-    }
+    const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+    $('#fileName').textContent = name;
+    $('#fileShare').classList.toggle('hidden', !canShare);
+    $('#fileModal').classList.remove('hidden');
+    const close = () => $('#fileModal').classList.add('hidden');
+    $('#fileCancel').onclick = $('#fileClose').onclick = close;
+    $('#fileSave').onclick = () => { close(); downloadFile(blob, name); };
+    $('#fileOpen').onclick = () => { close(); openFile(blob, name); };
+    $('#fileShare').onclick = async () => {
+        close();
+        try { await navigator.share({ files: [file], title: name }); }
+        catch (e) { if (e.name !== 'AbortError') downloadFile(blob, name); }
+    };
+}
+function downloadFile(blob, name) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-    toast(`Ficheiro exportado: ${name}`, 'good');
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+    toast(`Ficheiro guardado: ${name}`, 'good');
+}
+/** Opens the file in the phone's viewer (PDF) or app (Excel). Where the browser can't show it
+ *  itself (Android), it is downloaded and the phone offers to open it. */
+function openFile(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const w = window.open(url, '_blank');
+    if (!w) { URL.revokeObjectURL(url); return downloadFile(blob, name); }
+    setTimeout(() => URL.revokeObjectURL(url), 5 * 60000);
 }
 
 // ============================================================ sale card as PDF
@@ -1387,7 +1408,8 @@ function wire() {
 
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
-            if (!$('#bdayModal').classList.contains('hidden')) $('#bdayModal').classList.add('hidden');
+            if (!$('#fileModal').classList.contains('hidden')) $('#fileModal').classList.add('hidden');
+            else if (!$('#bdayModal').classList.contains('hidden')) $('#bdayModal').classList.add('hidden');
             else if (!$('#settingsModal').classList.contains('hidden')) $('#settingsModal').classList.add('hidden');
             else if (state.card) closeCard();
         }
