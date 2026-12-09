@@ -1,7 +1,7 @@
 /* Service worker for the installed phone app.
  * App files: network first (updates arrive at once), cached copy when offline.
  * Libraries from the CDN: cached. Google sign-in and Drive calls: never cached. */
-const CACHE = 'mapa-vendas-v1';
+const CACHE = 'mapa-vendas-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'env.js', 'config.js', 'storage.js', 'drive.js', 'app.js',
     'manifest.webmanifest', 'icon.png', 'icon-192.png', 'icon-512.png'];
 
@@ -20,7 +20,9 @@ self.addEventListener('fetch', e => {
     if (req.method !== 'GET') return;
     const url = new URL(req.url);
     if (url.origin === location.origin) {
-        e.respondWith(fetch(req).then(res => {
+        // 'no-cache': always ask the server (GitHub Pages lets browsers keep files 10 minutes,
+        // which made a just-published version wait). Offline: the copy kept below.
+        e.respondWith(fetch(new Request(req.url, { cache: 'no-cache' })).then(res => {
             const copy = res.clone();
             caches.open(CACHE).then(c => c.put(req, copy));
             return res;
