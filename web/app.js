@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.04';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.05';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -219,6 +219,12 @@ function prizeFor(y, n) {
     let unit = 0, next = null;
     for (const t of tiers) { if (n >= t.min) unit = t.value; else { next = t; break; } }
     return { unit, value: n * unit, next };
+}
+/** Volume prize of one sale: the € per unit of the tier its month reached ('' for an open sale).
+ *  Summed over a month's sales it gives that month's prize. */
+function salePrize(r) {
+    const p = parseMes(r.Mes);
+    return p ? prizeFor(p.y, monthCards(p.y, p.m)).unit : '';
 }
 function monthPrizes(y) { return MESES.map((_, i) => prizeFor(y, monthCards(y, i + 1)).value); }
 /** The prize belongs to total commissions only: not per category, propulsion or client type */
@@ -1028,17 +1034,17 @@ function exportExcel() {
     const rows = state.visibleRows || [];
     if (!rows.length) { toast('Nada para exportar.'); return; }
     const money = v => { const n = num(v); return Number.isFinite(n) ? n : ''; };
-    const aoa = [['Mês', 'Cliente', 'Viatura', 'Matrícula', 'Categoria', 'Propulsão', 'Preço', 'Comissão'],
+    const aoa = [['Mês', 'Cliente', 'Viatura', 'Matrícula', 'Categoria', 'Propulsão', 'Preço', 'Comissão', 'Prémio de volume'],
         ...rows.map(r => [isOpen(r) ? 'Em aberto' : r.Mes, r.Cliente_Nome || '', r.Modelo || '', r.Matricula || '',
-            catOf(r), propOf(r) || r.Propulsao || '', money(r.Valor_Venda), money(r.Comissao)])];
+            catOf(r), propOf(r) || r.Propulsao || '', money(r.Valor_Venda), money(r.Comissao), salePrize(r)])];
     const run = () => {
         const last = aoa.length;                       // last data row (row 1 = header)
         const ws = XLSX.utils.aoa_to_sheet(aoa);
         XLSX.utils.sheet_add_aoa(ws, [['Total', `${rows.length} venda(s)`, '', '', '', '',
-            { t: 'n', f: `SUM(G2:G${last})` }, { t: 'n', f: `SUM(H2:H${last})` }]], { origin: -1 });
-        for (let r = 2; r <= last + 1; r++) for (const c of ['G', 'H']) if (ws[c + r]) ws[c + r].z = '#,##0.00 "€"';
-        ws['!cols'] = [12, 28, 40, 12, 10, 16, 14, 12].map(wch => ({ wch }));
-        ws['!autofilter'] = { ref: `A1:H${last}` };
+            { t: 'n', f: `SUM(G2:G${last})` }, { t: 'n', f: `SUM(H2:H${last})` }, { t: 'n', f: `SUM(I2:I${last})` }]], { origin: -1 });
+        for (let r = 2; r <= last + 1; r++) for (const c of ['G', 'H', 'I']) if (ws[c + r]) ws[c + r].z = '#,##0.00 "€"';
+        ws['!cols'] = [12, 28, 40, 12, 10, 16, 14, 12, 16].map(wch => ({ wch }));
+        ws['!autofilter'] = { ref: `A1:I${last}` };
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Vendas');
         const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -1143,6 +1149,38 @@ function pdfWatermark(doc) {
     doc.restoreGraphicsState();
 }
 
+/** Header used by every PDF: light red band, small chevrons, kicker / title / subtitle, salesperson */
+function pdfHeader(doc, kicker, title, sub) {
+    const W = 210, M = 16;
+    pdfWatermark(doc);
+    doc.setFillColor(PDF_C.redLight); doc.rect(0, 0, W, 40, 'F');
+    doc.setFillColor(PDF_C.red); doc.rect(0, 40, W, 1.2, 'F');
+    doc.setFillColor(PDF_C.red); pdfChevrons(doc, M + 8, 12, 16);
+    doc.setTextColor(PDF_C.red); doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+    doc.text(kicker, M + 21, 14);
+    doc.setTextColor(PDF_C.text); doc.setFontSize(17);
+    doc.text(doc.splitTextToSize(pdfText(title), 110)[0] || '', M + 21, 23);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.dim);
+    doc.text(doc.splitTextToSize(pdfText(sub), 120)[0] || '', M + 21, 30);
+    doc.setTextColor(PDF_C.text); doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
+    doc.text('Luís Alves', W - M, 15, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.red);
+    doc.text('Auto Benfica', W - M, 21, { align: 'right' });
+    doc.setTextColor(PDF_C.dim); doc.setFontSize(8);
+    doc.text(`Emitido em ${fromIsoDate(isoDay(new Date()))}`, W - M, 30, { align: 'right' });
+}
+function pdfFooters(doc) {
+    const W = 210, H = 297, M = 16, pages = doc.getNumberOfPages();
+    for (let p = 1; p <= pages; p++) {
+        doc.setPage(p);
+        doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.3); doc.line(M, H - 14, W - M, H - 14);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(PDF_C.dim);
+        doc.text('Luís Alves  ·  Auto Benfica', M, H - 9);
+        doc.text(`Página ${p} de ${pages}`, W - M, H - 9, { align: 'right' });
+    }
+}
+const pdfFileName = s => s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
+
 async function exportCardPdf() {
     const rec = state.card && state.card.record;
     if (!rec) return;
@@ -1151,26 +1189,7 @@ async function exportCardPdf() {
     const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
     const W = 210, H = 297, M = 16, colW = (W - 2 * M - 8) / 2;
     const name = pdfText(rec.Cliente_Nome) || 'Cliente';
-    const today = fromIsoDate(isoDay(new Date()));
-
-    // header: light red band, small chevrons, client, salesperson
-    pdfWatermark(doc);
-    doc.setFillColor(PDF_C.redLight); doc.rect(0, 0, W, 40, 'F');
-    doc.setFillColor(PDF_C.red); doc.rect(0, 40, W, 1.2, 'F');
-    doc.setFillColor(PDF_C.red); pdfChevrons(doc, M + 8, 12, 16);
-    doc.setTextColor(PDF_C.red); doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
-    doc.text('FICHA DE VENDA', M + 21, 14);
-    doc.setTextColor(PDF_C.text); doc.setFontSize(17);
-    doc.text(doc.splitTextToSize(name, 110)[0], M + 21, 23);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.dim);
-    const sub = [pdfValue(rec, 'Mes', 'mes'), pdfText(rec.Modelo)].filter(Boolean).join('  ·  ');
-    doc.text(doc.splitTextToSize(sub, 120)[0] || '', M + 21, 30);
-    doc.setTextColor(PDF_C.text); doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
-    doc.text('Luís Alves', W - M, 15, { align: 'right' });
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.red);
-    doc.text('Auto Benfica', W - M, 21, { align: 'right' });
-    doc.setTextColor(PDF_C.dim); doc.setFontSize(8);
-    doc.text(`Emitido em ${today}`, W - M, 30, { align: 'right' });
+    pdfHeader(doc, 'FICHA DE VENDA', name, [pdfValue(rec, 'Mes', 'mes'), pdfText(rec.Modelo)].filter(Boolean).join('  ·  '));
 
     let y = 49;
     const newPage = () => { doc.addPage(); pdfWatermark(doc); y = 20; };
@@ -1209,17 +1228,82 @@ async function exportCardPdf() {
         y += 3;
     }
 
-    // footer on every page
-    const pages = doc.getNumberOfPages();
-    for (let p = 1; p <= pages; p++) {
-        doc.setPage(p);
-        doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.3); doc.line(M, H - 14, W - M, H - 14);
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(PDF_C.dim);
-        doc.text('Luís Alves  ·  Auto Benfica', M, H - 9);
-        doc.text(`Página ${p} de ${pages}`, W - M, H - 9, { align: 'right' });
+    pdfFooters(doc);
+    await saveFile(doc.output('blob'), pdfFileName(`Ficha ${name} ${pdfValue(rec, 'Mes', 'mes')}`));
+}
+
+/** Commissions statement of the sales in the table: Modelo, Matrícula, Comissão, Prémio de volume */
+async function exportCommissionsPdf() {
+    const key = r => { const p = parseMes(r.Mes); return p ? p.y * 100 + p.m : 999999; };   // oldest first, open last
+    const rows = (state.visibleRows || []).slice().sort((a, b) => key(a) - key(b));
+    if (!rows.length) { toast('Nada para exportar.'); return; }
+    try { await loadLib(PDF_LIB, () => window.jspdf && window.jspdf.jsPDF); }
+    catch (e) { toast(e.message, 'err'); return; }
+    const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, H = 297, M = 16;
+    const title = state.search.trim() ? `Pesquisa: ${state.search.trim()}`
+        : state.openOnly ? 'Vendas em aberto'
+        : state.month ? mesLabel(state.year, state.month) : `Ano ${state.year}`;
+    pdfHeader(doc, 'COMISSÕES E PRÉMIO DE VOLUME', title, $('#tableCaption').textContent);
+
+    // columns: x = left edge; money columns are right-aligned at x + w
+    const cols = [
+        { label: 'MODELO', x: M, w: 92 },
+        { label: 'MATRÍCULA', x: M + 94, w: 26 },
+        { label: 'COMISSÃO', x: M + 122, w: 26, right: true },
+        { label: 'PRÉMIO DE VOLUME', x: M + 150, w: 28, right: true },
+    ];
+    let y = 50;
+    const head = () => {
+        doc.setFillColor(PDF_C.redLight); doc.rect(M, y - 5, W - 2 * M, 8, 'F');
+        doc.setFillColor(PDF_C.red); doc.rect(M, y - 5, 1.4, 8, 'F');
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(PDF_C.red);
+        cols.forEach((c, i) => doc.text(c.label, c.right ? c.x + c.w : c.x + (i ? 0 : 4), y, c.right ? { align: 'right' } : undefined));
+        y += 8;
+    };
+    const fits = h => { if (y + h > H - 20) { doc.addPage(); pdfWatermark(doc); y = 22; head(); } };
+    const euro = v => (v === '' || !Number.isFinite(v) ? '' : pdfText(fmtEuro(v, 2)));
+    head();
+
+    const months = new Set(rows.map(r => r.Mes || ''));
+    let lastMes = null, totC = 0, totP = 0;
+    for (const r of rows) {
+        if (months.size > 1 && (r.Mes || '') !== lastMes) {          // month heading when there are several
+            lastMes = r.Mes || '';
+            fits(16);
+            doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(PDF_C.dim);
+            doc.text(pdfText(isOpen(r) ? 'Em aberto' : r.Mes).toUpperCase(), M + 4, y + 1);
+            y += 6;
+        }
+        fits(8);
+        const c = num(r.Comissao), pz = salePrize(r);
+        if (Number.isFinite(c)) totC += c;
+        if (pz) totP += pz;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.text);
+        doc.text(doc.splitTextToSize(pdfText(r.Modelo) || '-', cols[0].w - 6)[0], M + 4, y);
+        doc.text(pdfText(r.Matricula), cols[1].x, y);
+        doc.text(euro(Number.isFinite(c) ? c : ''), cols[2].x + cols[2].w, y, { align: 'right' });
+        doc.text(pz ? euro(pz) : (isOpen(r) ? '' : '-'), cols[3].x + cols[3].w, y, { align: 'right' });
+        doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.2); doc.line(M, y + 2.6, W - M, y + 2.6);
+        y += 7;
     }
-    const file = `Ficha ${name} ${pdfValue(rec, 'Mes', 'mes')}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-    await saveFile(doc.output('blob'), file + '.pdf');
+
+    // totals: each column, then commissions + prize
+    fits(24);
+    doc.setFillColor(PDF_C.red); doc.rect(M, y - 3.4, W - 2 * M, 0.6, 'F');
+    y += 3;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(PDF_C.text);
+    doc.text(`Total  ·  ${rows.length} venda(s)`, M + 4, y);
+    doc.text(euro(totC), cols[2].x + cols[2].w, y, { align: 'right' });
+    doc.text(euro(totP), cols[3].x + cols[3].w, y, { align: 'right' });
+    y += 9;
+    doc.setFillColor(PDF_C.redLight); doc.roundedRect(W - M - 84, y - 5.5, 84, 9, 1.5, 1.5, 'F');
+    doc.setFontSize(10.5); doc.setTextColor(PDF_C.red);
+    doc.text('Comissões + prémio', W - M - 80, y);
+    doc.text(euro(totC + totP), W - M - 4, y, { align: 'right' });
+
+    pdfFooters(doc);
+    await saveFile(doc.output('blob'), pdfFileName(`Comissões ${title}`));
 }
 
 // ============================================================ birthdays
@@ -1488,6 +1572,7 @@ function wire() {
     $('#tbody').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('a')) openCard(tr.dataset.id); };
     $('#newBtn').onclick = () => openCard(null, true);
     $('#exportBtn').onclick = exportExcel;
+    $('#exportPdfBtn').onclick = exportCommissionsPdf;
 
     $('#saleEdit').onclick = () => { state.card.editing = true; renderCard(); };
     $('#saleCancel').onclick = () => {
