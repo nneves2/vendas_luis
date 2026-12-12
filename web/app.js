@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.06';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.07';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -1222,23 +1222,24 @@ function reportSpec() {
         : state.month ? mesLabel(state.year, state.month) : `Ano ${state.year}`;
     const money = v => { const n = num(v); return Number.isFinite(n) ? n : ''; };
     const modelo = { label: 'Modelo', w: 0, get: r => pdfText(r.Modelo) || '-' };
-    const matricula = { label: 'Matrícula', w: 26, get: r => pdfText(r.Matricula) };
-    const categoria = { label: 'Categoria', w: 20, get: r => catOf(r) || '-' };
+    const matricula = { label: 'Matrícula', w: 22, get: r => pdfText(r.Matricula) };
+    const dataMat = { label: 'Data matrícula', w: 23, date: true, get: r => toIsoDate(r.Data_de_Matricula) || '' };   // ISO date or ''
+    const categoria = { label: 'Categoria', w: 17, get: r => catOf(r) || '-' };
     let kicker, cols, box, name;
     if (state.metric === 'comissao') {
         kicker = 'COMISSÕES E PRÉMIO DE VOLUME'; name = 'Comissões';
-        cols = [modelo, matricula,
-            { label: 'Comissão', w: 26, euro: true, sum: true, get: r => money(r.Comissao) },
+        cols = [modelo, matricula, dataMat, categoria,
+            { label: 'Comissão', w: 22, euro: true, sum: true, get: r => money(r.Comissao) },
             { label: 'Prémio de volume', w: 28, euro: true, sum: true, get: r => salePrize(r) || '' }];      // '' = no prize: open sale, VO or tier not reached
-        box = { label: 'Comissões + prémio', euro: true, value: t => t[2] + t[3] };
+        box = { label: 'Comissões + prémio', euro: true };
     } else if (state.metric === 'faturacao') {
         kicker = 'RELATÓRIO DE FATURAÇÃO'; name = 'Faturação';
-        cols = [modelo, matricula, categoria,
-            { label: 'Valor da venda', w: 32, euro: true, sum: true, get: r => money(r.Valor_Venda) }];
-        box = { label: 'Faturação total', euro: true, value: t => t[3] };
+        cols = [modelo, matricula, dataMat, categoria,
+            { label: 'Valor da venda', w: 30, euro: true, sum: true, get: r => money(r.Valor_Venda) }];
+        box = { label: 'Faturação total', euro: true };
     } else {
         kicker = 'RELATÓRIO DE UNIDADES'; name = 'Unidades';
-        cols = [modelo, matricula, categoria, { label: 'Propulsão', w: 30, get: r => propOf(r) || pdfText(r.Propulsao) || '-' }];
+        cols = [modelo, matricula, dataMat, categoria, { label: 'Propulsão', w: 28, get: r => propOf(r) || pdfText(r.Propulsao) || '-' }];
         const byCat = [...CATS.map(c => [c, rows.filter(r => catOf(r) === c).length]),
             ['sem categoria', rows.filter(r => !catOf(r)).length]].filter(([, n]) => n);
         box = { label: 'Unidades vendidas', value: () => rows.length,
@@ -1247,6 +1248,7 @@ function reportSpec() {
     const fixed = cols.reduce((a, c) => a + c.w, 0) + 2 * (cols.length - 1);
     cols[0].w = 178 - fixed;                                   // Modelo takes the rest of the A4 width
     const totals = cols.map(c => (c.sum ? rows.reduce((a, r) => { const v = c.get(r); return a + (typeof v === 'number' ? v : 0); }, 0) : null));
+    if (!box.value) box.value = t => t.reduce((a, v) => a + (v ?? 0), 0);   // money reports: the box adds the summed columns
     return { rows, title, kicker, name, cols, totals, box, sub: $('#tableCaption').textContent,
         multiMonth: new Set(rows.map(r => r.Mes || '')).size > 1,
         mesLabel: r => (isOpen(r) ? 'Em aberto' : pdfText(r.Mes)) };
@@ -1292,7 +1294,7 @@ async function exportReportPdf() {
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.text);
         cols.forEach((c, i) => {
             const v = c.get(r);
-            const txt = c.euro ? (v === '' ? (isOpen(r) ? '' : '-') : euro(v)) : String(v);
+            const txt = c.euro ? (v === '' ? (isOpen(r) ? '' : '-') : euro(v)) : c.date ? (v ? fromIsoDate(v) : '-') : String(v);
             doc.text(i ? doc.splitTextToSize(txt, c.w)[0] || '' : doc.splitTextToSize(txt, c.w - 6)[0] || '', i ? at(c) : M + 4, y, opt(c));
         });
         doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.2); doc.line(M, y + 2.6, W - M, y + 2.6);
@@ -1377,6 +1379,10 @@ async function exportReportExcel() {
         }
         spec.cols.forEach((c, i) => {
             const v = c.get(r);
+            if (c.date) {                                  // a real Excel date, so it sorts and filters as one
+                const [yy, mm, dd] = v ? v.split('-').map(Number) : [];
+                return put(row, i, v ? (Date.UTC(yy, mm - 1, dd) - Date.UTC(1899, 11, 30)) / 864e5 : '-', cellS(c), v ? 'dd/mm/yyyy' : undefined);
+            }
             put(row, i, c.euro && v === '' ? (isOpen(r) ? '' : '-') : v, cellS(c), c.euro ? EURO : undefined);
         });
         row++;
@@ -1396,10 +1402,10 @@ async function exportReportExcel() {
     const bv = spec.box.value(spec.totals);
     const boxS = al => ({ fill: fill(PDF_C.redLight), font: font({ bold: true, sz: 11, color: { rgb: rgb(PDF_C.red) } }), alignment: { horizontal: al } });
     const sums = spec.cols.map((c, i) => (spec.totals[i] != null ? `${XLSX.utils.encode_col(i)}${row - 1}` : null)).filter(Boolean);
-    const boxV = spec.box.euro
-        ? { f: spec.name === 'Comissões' ? sums.join('+') : sums[sums.length - 1], v: bv }
-        : bv;
-    put(row, last - 1, spec.box.label, boxS('left'));
+    const boxV = spec.box.euro ? { f: sums.join('+'), v: bv } : bv;
+    put(row, last - 2, spec.box.label, boxS('left'));             // label over the two columns before the value
+    put(row, last - 1, '', boxS('left'));
+    merges.push({ s: { r: row, c: last - 2 }, e: { r: row, c: last - 1 } });
     put(row, last, boxV, boxS('right'), spec.box.euro ? EURO : '0');
     if (spec.box.note) put(row + 1, last, spec.box.note, { font: font({ sz: 9, color: { rgb: rgb(PDF_C.dim) } }), alignment: { horizontal: 'right' } });
     const end = row + (spec.box.note ? 1 : 0);
