@@ -119,6 +119,19 @@ class LocalServerStore {
     setConfig(dir) { return this._call('config', { method: 'POST', body: { data_dir: dir } }); }
     browse() { return this._call('config/browse', { method: 'POST' }); }
     dailyBackup() { return this._call('backup', { method: 'POST' }); }
+
+    /** No default folder: until one is chosen (or if it disappeared) the app asks for it. */
+    async setupState() {
+        const st = await this.status();
+        if (!st.data_dir) return { step: 'folder', message: 'Escolha a pasta onde estão os ficheiros vendas.csv e objetivos.csv.' };
+        if (!st.data_dir_exists) return { step: 'folder', message: `A pasta ${st.data_dir} não foi encontrada. Escolha a pasta dos ficheiros de vendas.` };
+        return null;
+    }
+    async setupAction(step) {
+        if (step !== 'folder') return;
+        const r = await this.browse();
+        if (r.data_dir) await this.setConfig(r.data_dir);
+    }
 }
 
 // ============================================================ any file backend (Drive, memory, …)

@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.05';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.06';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -210,9 +210,16 @@ function prizeTiers(y) {
 }
 const prizeYears = () => [...new Set(state.objetivos.filter(isPrize).map(o => +o.Ano))];
 /** Sale cards in a month, whatever the filters */
-function monthCards(y, m) {
-    return state.vendas.filter(r => { const p = parseMes(r.Mes); return p && p.y === y && p.m === m; }).length;
+/** Categories that count for the volume prize (VO does not) */
+const PRIZE_CATS = ['VP', 'VCL'];
+const countsForPrize = r => PRIZE_CATS.includes(catOf(r));
+function monthSales(y, m) {
+    return state.vendas.filter(r => { const p = parseMes(r.Mes); return p && p.y === y && p.m === m; });
 }
+/** Units of a month that count for the volume prize: VP and VCL cards only */
+function monthCards(y, m) { return monthSales(y, m).filter(countsForPrize).length; }
+/** Cards of a month with no category yet (they do not count for the prize until one is set) */
+function monthNoCat(y, m) { return monthSales(y, m).filter(r => !catOf(r)).length; }
 /** Prize for n units: { unit: € per unit of the tier reached, value: n × unit, next: next tier or null } */
 function prizeFor(y, n) {
     const tiers = prizeTiers(y);
@@ -224,7 +231,8 @@ function prizeFor(y, n) {
  *  Summed over a month's sales it gives that month's prize. */
 function salePrize(r) {
     const p = parseMes(r.Mes);
-    return p ? prizeFor(p.y, monthCards(p.y, p.m)).unit : '';
+    if (!p) return '';
+    return countsForPrize(r) ? prizeFor(p.y, monthCards(p.y, p.m)).unit : 0;
 }
 function monthPrizes(y) { return MESES.map((_, i) => prizeFor(y, monthCards(y, i + 1)).value); }
 /** The prize belongs to total commissions only: not per category, propulsion or client type */
@@ -967,14 +975,14 @@ function renderPrizes() {
     const first = tiers.length && tiers[0].min > 1
         ? `<tr class="dim-row"><td>Até ${tiers[0].min - 1}</td><td class="right num">${fmtEuro(0)}</td><td></td></tr>` : '';
     const months = MESES.map((m, i) => {
-        const n = monthCards(y, i + 1), pz = prizeFor(y, n);
-        return `<tr><td>${m}</td><td class="right num">${n}</td><td class="right num">${pz.unit ? fmtEuro(pz.unit) : '—'}</td>
+        const n = monthCards(y, i + 1), pz = prizeFor(y, n), sem = monthNoCat(y, i + 1);
+        return `<tr><td>${m}</td><td class="right num">${n}${sem ? ` <span class="prize-nocat" title="Fichas sem categoria: não contam até terem VP ou VCL">+${sem} sem cat.</span>` : ''}</td><td class="right num">${pz.unit ? fmtEuro(pz.unit) : '—'}</td>
             <td class="right num">${pz.value ? fmtEuro(pz.value) : '—'}</td></tr>`;
     }).join('');
     const total = monthPrizes(y).reduce((a, b) => a + b, 0);
     $('#prizeCard').innerHTML = `
         <h2>Prémio de volume · ${y}</h2>
-        <p class="help" style="margin:4px 0 12px">Por cada unidade vendida no mês (fichas com mês de venda, todas as categorias) recebe o
+        <p class="help" style="margin:4px 0 12px">Por cada unidade vendida no mês (fichas com mês de venda, só categorias VP e VCL; VO e fichas sem categoria não contam) recebe o
             valor unitário do escalão atingido: ex. 8 unidades × 80 € = 640 €. Soma-se às comissões das vendas desse mês.
             Os escalões são definidos para cada ano.</p>
         <div class="prize-layout">
@@ -1030,35 +1038,6 @@ async function deletePrize(id) {
 }
 
 // ============================================================ export
-function exportExcel() {
-    const rows = state.visibleRows || [];
-    if (!rows.length) { toast('Nada para exportar.'); return; }
-    const money = v => { const n = num(v); return Number.isFinite(n) ? n : ''; };
-    const aoa = [['Mês', 'Cliente', 'Viatura', 'Matrícula', 'Categoria', 'Propulsão', 'Preço', 'Comissão', 'Prémio de volume'],
-        ...rows.map(r => [isOpen(r) ? 'Em aberto' : r.Mes, r.Cliente_Nome || '', r.Modelo || '', r.Matricula || '',
-            catOf(r), propOf(r) || r.Propulsao || '', money(r.Valor_Venda), money(r.Comissao), salePrize(r)])];
-    const run = () => {
-        const last = aoa.length;                       // last data row (row 1 = header)
-        const ws = XLSX.utils.aoa_to_sheet(aoa);
-        XLSX.utils.sheet_add_aoa(ws, [['Total', `${rows.length} venda(s)`, '', '', '', '',
-            { t: 'n', f: `SUM(G2:G${last})` }, { t: 'n', f: `SUM(H2:H${last})` }, { t: 'n', f: `SUM(I2:I${last})` }]], { origin: -1 });
-        for (let r = 2; r <= last + 1; r++) for (const c of ['G', 'H', 'I']) if (ws[c + r]) ws[c + r].z = '#,##0.00 "€"';
-        ws['!cols'] = [12, 28, 40, 12, 10, 16, 14, 12, 16].map(wch => ({ wch }));
-        ws['!autofilter'] = { ref: `A1:I${last}` };
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'Vendas');
-        const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-        saveFile(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-            `vendas_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    };
-    if (window.XLSX) return run();
-    const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
-    s.onload = run;
-    s.onerror = () => toast('Sem ligação à internet para gerar o Excel.', 'err');
-    document.body.appendChild(s);
-}
-
 /** PC: a normal download. Phone: a choice of Abrir / Partilhar / Guardar (the tap on the choice
  *  also lets the phone open the share sheet, even when making the file took a while). */
 async function saveFile(blob, name) {
@@ -1232,78 +1211,208 @@ async function exportCardPdf() {
     await saveFile(doc.output('blob'), pdfFileName(`Ficha ${name} ${pdfValue(rec, 'Mes', 'mes')}`));
 }
 
-/** Commissions statement of the sales in the table: Modelo, Matrícula, Comissão, Prémio de volume */
-async function exportCommissionsPdf() {
+/** The report of the sales in the table, for the metric chosen (Unidades / Faturação / Comissões).
+ *  Both exports draw it: the PDF and the Excel have the same title, columns, month headings and totals.
+ *  Unidades and Faturação carry no commission values. */
+function reportSpec() {
     const key = r => { const p = parseMes(r.Mes); return p ? p.y * 100 + p.m : 999999; };   // oldest first, open last
     const rows = (state.visibleRows || []).slice().sort((a, b) => key(a) - key(b));
-    if (!rows.length) { toast('Nada para exportar.'); return; }
+    const title = state.search.trim() ? `Pesquisa: ${state.search.trim()}`
+        : state.openOnly ? 'Vendas em aberto'
+        : state.month ? mesLabel(state.year, state.month) : `Ano ${state.year}`;
+    const money = v => { const n = num(v); return Number.isFinite(n) ? n : ''; };
+    const modelo = { label: 'Modelo', w: 0, get: r => pdfText(r.Modelo) || '-' };
+    const matricula = { label: 'Matrícula', w: 26, get: r => pdfText(r.Matricula) };
+    const categoria = { label: 'Categoria', w: 20, get: r => catOf(r) || '-' };
+    let kicker, cols, box, name;
+    if (state.metric === 'comissao') {
+        kicker = 'COMISSÕES E PRÉMIO DE VOLUME'; name = 'Comissões';
+        cols = [modelo, matricula,
+            { label: 'Comissão', w: 26, euro: true, sum: true, get: r => money(r.Comissao) },
+            { label: 'Prémio de volume', w: 28, euro: true, sum: true, get: r => salePrize(r) || '' }];      // '' = no prize: open sale, VO or tier not reached
+        box = { label: 'Comissões + prémio', euro: true, value: t => t[2] + t[3] };
+    } else if (state.metric === 'faturacao') {
+        kicker = 'RELATÓRIO DE FATURAÇÃO'; name = 'Faturação';
+        cols = [modelo, matricula, categoria,
+            { label: 'Valor da venda', w: 32, euro: true, sum: true, get: r => money(r.Valor_Venda) }];
+        box = { label: 'Faturação total', euro: true, value: t => t[3] };
+    } else {
+        kicker = 'RELATÓRIO DE UNIDADES'; name = 'Unidades';
+        cols = [modelo, matricula, categoria, { label: 'Propulsão', w: 30, get: r => propOf(r) || pdfText(r.Propulsao) || '-' }];
+        const byCat = [...CATS.map(c => [c, rows.filter(r => catOf(r) === c).length]),
+            ['sem categoria', rows.filter(r => !catOf(r)).length]].filter(([, n]) => n);
+        box = { label: 'Unidades vendidas', value: () => rows.length,
+            note: byCat.map(([c, n]) => `${c} ${n}`).join('  ·  ') };
+    }
+    const fixed = cols.reduce((a, c) => a + c.w, 0) + 2 * (cols.length - 1);
+    cols[0].w = 178 - fixed;                                   // Modelo takes the rest of the A4 width
+    const totals = cols.map(c => (c.sum ? rows.reduce((a, r) => { const v = c.get(r); return a + (typeof v === 'number' ? v : 0); }, 0) : null));
+    return { rows, title, kicker, name, cols, totals, box, sub: $('#tableCaption').textContent,
+        multiMonth: new Set(rows.map(r => r.Mes || '')).size > 1,
+        mesLabel: r => (isOpen(r) ? 'Em aberto' : pdfText(r.Mes)) };
+}
+const exportFileName = (spec, ext) => pdfFileName(`${spec.name} ${spec.title}`).replace(/\.pdf$/, '.' + ext);
+
+async function exportReportPdf() {
+    const spec = reportSpec();
+    if (!spec.rows.length) { toast('Nada para exportar.'); return; }
     try { await loadLib(PDF_LIB, () => window.jspdf && window.jspdf.jsPDF); }
     catch (e) { toast(e.message, 'err'); return; }
     const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
     const W = 210, H = 297, M = 16;
-    const title = state.search.trim() ? `Pesquisa: ${state.search.trim()}`
-        : state.openOnly ? 'Vendas em aberto'
-        : state.month ? mesLabel(state.year, state.month) : `Ano ${state.year}`;
-    pdfHeader(doc, 'COMISSÕES E PRÉMIO DE VOLUME', title, $('#tableCaption').textContent);
+    pdfHeader(doc, spec.kicker, spec.title, spec.sub);
 
-    // columns: x = left edge; money columns are right-aligned at x + w
-    const cols = [
-        { label: 'MODELO', x: M, w: 92 },
-        { label: 'MATRÍCULA', x: M + 94, w: 26 },
-        { label: 'COMISSÃO', x: M + 122, w: 26, right: true },
-        { label: 'PRÉMIO DE VOLUME', x: M + 150, w: 28, right: true },
-    ];
+    // x = left edge of each column; number columns are right-aligned at x + w
+    let x = M;
+    const cols = spec.cols.map(c => { const o = { ...c, x }; x += c.w + 2; return o; });
+    const at = c => (c.euro ? c.x + c.w : c.x);
+    const opt = c => (c.euro ? { align: 'right' } : undefined);
+    const euro = v => (v === '' || !Number.isFinite(v) ? '' : pdfText(fmtEuro(v, 2)));
     let y = 50;
     const head = () => {
         doc.setFillColor(PDF_C.redLight); doc.rect(M, y - 5, W - 2 * M, 8, 'F');
         doc.setFillColor(PDF_C.red); doc.rect(M, y - 5, 1.4, 8, 'F');
         doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(PDF_C.red);
-        cols.forEach((c, i) => doc.text(c.label, c.right ? c.x + c.w : c.x + (i ? 0 : 4), y, c.right ? { align: 'right' } : undefined));
+        cols.forEach((c, i) => doc.text(pdfText(c.label.toUpperCase()), i ? at(c) : c.x + 4, y, opt(c)));
         y += 8;
     };
     const fits = h => { if (y + h > H - 20) { doc.addPage(); pdfWatermark(doc); y = 22; head(); } };
-    const euro = v => (v === '' || !Number.isFinite(v) ? '' : pdfText(fmtEuro(v, 2)));
     head();
 
-    const months = new Set(rows.map(r => r.Mes || ''));
-    let lastMes = null, totC = 0, totP = 0;
-    for (const r of rows) {
-        if (months.size > 1 && (r.Mes || '') !== lastMes) {          // month heading when there are several
+    let lastMes = null;
+    for (const r of spec.rows) {
+        if (spec.multiMonth && (r.Mes || '') !== lastMes) {          // month heading when there are several
             lastMes = r.Mes || '';
             fits(16);
             doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(PDF_C.dim);
-            doc.text(pdfText(isOpen(r) ? 'Em aberto' : r.Mes).toUpperCase(), M + 4, y + 1);
+            doc.text(spec.mesLabel(r).toUpperCase(), M + 4, y + 1);
             y += 6;
         }
         fits(8);
-        const c = num(r.Comissao), pz = salePrize(r);
-        if (Number.isFinite(c)) totC += c;
-        if (pz) totP += pz;
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.text);
-        doc.text(doc.splitTextToSize(pdfText(r.Modelo) || '-', cols[0].w - 6)[0], M + 4, y);
-        doc.text(pdfText(r.Matricula), cols[1].x, y);
-        doc.text(euro(Number.isFinite(c) ? c : ''), cols[2].x + cols[2].w, y, { align: 'right' });
-        doc.text(pz ? euro(pz) : (isOpen(r) ? '' : '-'), cols[3].x + cols[3].w, y, { align: 'right' });
+        cols.forEach((c, i) => {
+            const v = c.get(r);
+            const txt = c.euro ? (v === '' ? (isOpen(r) ? '' : '-') : euro(v)) : String(v);
+            doc.text(i ? doc.splitTextToSize(txt, c.w)[0] || '' : doc.splitTextToSize(txt, c.w - 6)[0] || '', i ? at(c) : M + 4, y, opt(c));
+        });
         doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.2); doc.line(M, y + 2.6, W - M, y + 2.6);
         y += 7;
     }
 
-    // totals: each column, then commissions + prize
+    // totals row, then the summary box
     fits(24);
     doc.setFillColor(PDF_C.red); doc.rect(M, y - 3.4, W - 2 * M, 0.6, 'F');
     y += 3;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(PDF_C.text);
-    doc.text(`Total  ·  ${rows.length} venda(s)`, M + 4, y);
-    doc.text(euro(totC), cols[2].x + cols[2].w, y, { align: 'right' });
-    doc.text(euro(totP), cols[3].x + cols[3].w, y, { align: 'right' });
+    doc.text(`Total  ·  ${spec.rows.length} venda(s)`, M + 4, y);
+    cols.forEach((c, i) => { if (spec.totals[i] != null) doc.text(euro(spec.totals[i]), at(c), y, { align: 'right' }); });
     y += 9;
+    const bv = spec.box.value(spec.totals);
     doc.setFillColor(PDF_C.redLight); doc.roundedRect(W - M - 84, y - 5.5, 84, 9, 1.5, 1.5, 'F');
     doc.setFontSize(10.5); doc.setTextColor(PDF_C.red);
-    doc.text('Comissões + prémio', W - M - 80, y);
-    doc.text(euro(totC + totP), W - M - 4, y, { align: 'right' });
+    doc.text(spec.box.label, W - M - 80, y);
+    doc.text(spec.box.euro ? euro(bv) : fmtNum(bv), W - M - 4, y, { align: 'right' });
+    if (spec.box.note) {
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(PDF_C.dim);
+        doc.text(spec.box.note, W - M - 4, y + 8, { align: 'right' });
+    }
 
     pdfFooters(doc);
-    await saveFile(doc.output('blob'), pdfFileName(`Comissões ${title}`));
+    await saveFile(doc.output('blob'), exportFileName(spec, 'pdf'));
+}
+
+/** The same report as an Excel sheet: header band, red table head, month headings, totals and the
+ *  summary box, with the PDF's colours (cell styles need xlsx-js-style, a SheetJS build with styles). */
+const XLSX_LIB = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
+async function exportReportExcel() {
+    const spec = reportSpec();
+    if (!spec.rows.length) { toast('Nada para exportar.'); return; }
+    try { await loadLib(XLSX_LIB, () => window.XLSX && window.XLSX.utils && window.XLSX.write); }
+    catch (e) { toast(e.message, 'err'); return; }
+    const rgb = c => c.replace('#', '').toUpperCase();
+    const font = (o = {}) => ({ name: 'Calibri', sz: 10, color: { rgb: rgb(PDF_C.text) }, ...o });
+    const fill = c => ({ patternType: 'solid', fgColor: { rgb: rgb(c) } });
+    const line = (c, style = 'thin') => ({ style, color: { rgb: rgb(c) } });
+    const EURO = '#,##0.00 "€"';
+    const n = spec.cols.length, last = n - 1;
+    const ws = {}, merges = [];
+    let row = 0;
+    const put = (r, c, v, s, z) => {
+        const cell = typeof v === 'number' ? { t: 'n', v } : v && v.f ? { t: 'n', ...v } : { t: 's', v: v == null ? '' : String(v) };
+        if (s) cell.s = s;
+        if (z) cell.z = z;
+        ws[XLSX.utils.encode_cell({ r, c })] = cell;
+    };
+    const band = (r, s = {}) => { for (let c = 0; c < n; c++) put(r, c, '', { fill: fill(PDF_C.redLight), ...s }); };
+
+    // header band (rows 1-3), like the PDF's
+    for (let r = 0; r < 3; r++) band(r, r === 2 ? { border: { bottom: line(PDF_C.red, 'thick') } } : {});
+    const bandS = (f, al = 'left', r = 0) => ({ fill: fill(PDF_C.redLight), font: f, alignment: { horizontal: al, vertical: 'center' },
+        ...(r === 2 ? { border: { bottom: line(PDF_C.red, 'thick') } } : {}) });
+    put(0, 0, spec.kicker, bandS(font({ bold: true, sz: 9, color: { rgb: rgb(PDF_C.red) } })));
+    put(1, 0, pdfText(spec.title), bandS(font({ bold: true, sz: 16 })));
+    put(2, 0, pdfText(spec.sub), bandS(font({ sz: 9.5, color: { rgb: rgb(PDF_C.dim) } }), 'left', 2));
+    put(0, last, 'Luís Alves', bandS(font({ bold: true, sz: 11 }), 'right'));
+    put(1, last, 'Auto Benfica', bandS(font({ color: { rgb: rgb(PDF_C.red) } }), 'right'));
+    put(2, last, `Emitido em ${fromIsoDate(isoDay(new Date()))}`, bandS(font({ sz: 8, color: { rgb: rgb(PDF_C.dim) } }), 'right', 2));
+    row = 4;
+
+    // table head
+    const headRow = row;
+    spec.cols.forEach((c, i) => put(row, i, c.label.toUpperCase(), {
+        fill: fill(PDF_C.redLight), font: font({ bold: true, sz: 8.5, color: { rgb: rgb(PDF_C.red) } }),
+        alignment: { horizontal: c.euro ? 'right' : 'left', vertical: 'center' },
+        border: i === 0 ? { left: line(PDF_C.red, 'thick') } : undefined,
+    }));
+    row++;
+
+    const first = row;
+    let lastMes = null;
+    const cellS = c => ({ font: font(), alignment: { horizontal: c.euro ? 'right' : 'left' }, border: { bottom: line(PDF_C.rule) } });
+    for (const r of spec.rows) {
+        if (spec.multiMonth && (r.Mes || '') !== lastMes) {
+            lastMes = r.Mes || '';
+            put(row, 0, spec.mesLabel(r).toUpperCase(), { font: font({ bold: true, sz: 8.5, color: { rgb: rgb(PDF_C.dim) } }) });
+            row++;
+        }
+        spec.cols.forEach((c, i) => {
+            const v = c.get(r);
+            put(row, i, c.euro && v === '' ? (isOpen(r) ? '' : '-') : v, cellS(c), c.euro ? EURO : undefined);
+        });
+        row++;
+    }
+    const lastData = row - 1;
+
+    // totals row (formulas, so changes in the sheet add up) and the summary box
+    const totS = (c, i) => ({ font: font({ bold: true }), alignment: { horizontal: c.euro ? 'right' : 'left' },
+        border: { top: line(PDF_C.red, 'medium') } });
+    spec.cols.forEach((c, i) => {
+        const col = XLSX.utils.encode_col(i);
+        const v = i === 0 ? `Total  ·  ${spec.rows.length} venda(s)`
+            : spec.totals[i] != null ? { f: `SUM(${col}${first + 1}:${col}${lastData + 1})`, v: spec.totals[i] } : '';
+        put(row, i, v, totS(c, i), spec.totals[i] != null ? EURO : undefined);
+    });
+    row += 2;
+    const bv = spec.box.value(spec.totals);
+    const boxS = al => ({ fill: fill(PDF_C.redLight), font: font({ bold: true, sz: 11, color: { rgb: rgb(PDF_C.red) } }), alignment: { horizontal: al } });
+    const sums = spec.cols.map((c, i) => (spec.totals[i] != null ? `${XLSX.utils.encode_col(i)}${row - 1}` : null)).filter(Boolean);
+    const boxV = spec.box.euro
+        ? { f: spec.name === 'Comissões' ? sums.join('+') : sums[sums.length - 1], v: bv }
+        : bv;
+    put(row, last - 1, spec.box.label, boxS('left'));
+    put(row, last, boxV, boxS('right'), spec.box.euro ? EURO : '0');
+    if (spec.box.note) put(row + 1, last, spec.box.note, { font: font({ sz: 9, color: { rgb: rgb(PDF_C.dim) } }), alignment: { horizontal: 'right' } });
+    const end = row + (spec.box.note ? 1 : 0);
+
+    ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: end, c: last } });
+    ws['!cols'] = spec.cols.map((c, i) => ({ wch: Math.max(i === last ? 20 : 8, Math.round(c.w / 1.9)) }));
+    ws['!rows'] = [{ hpt: 18 }, { hpt: 26 }, { hpt: 18 }, { hpt: 8 }, { hpt: 20 }];
+    ws['!merges'] = merges;
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: headRow, c: 0 }, e: { r: lastData, c: last } }) };
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, spec.name);
+    const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array', bookSST: true });
+    await saveFile(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), exportFileName(spec, 'xlsx'));
 }
 
 // ============================================================ birthdays
@@ -1571,8 +1680,8 @@ function wire() {
     $('#openChip').onclick = () => { state.openOnly = !state.openOnly; state.month = null; renderKpis(); renderChart(); renderTable(); };
     $('#tbody').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('a')) openCard(tr.dataset.id); };
     $('#newBtn').onclick = () => openCard(null, true);
-    $('#exportBtn').onclick = exportExcel;
-    $('#exportPdfBtn').onclick = exportCommissionsPdf;
+    $('#exportBtn').onclick = exportReportExcel;
+    $('#exportPdfBtn').onclick = exportReportPdf;
 
     $('#saleEdit').onclick = () => { state.card.editing = true; renderCard(); };
     $('#saleCancel').onclick = () => {
@@ -1657,8 +1766,8 @@ function applyHash() {
     if (h.startsWith('venda/') && state.vendas.some(r => r.ID === h.slice(6))) openCard(h.slice(6));
 }
 
-// ============================================================ sign-in gate (phone version)
-const GATE_BUTTON = { login: 'Iniciar sessão com Google', pick: 'Escolher ficheiros no Drive', config: 'Tentar de novo' };
+// ============================================================ setup gate (phone: Google sign-in and files; PC: data folder)
+const GATE_BUTTON = { login: 'Iniciar sessão com Google', pick: 'Escolher ficheiros no Drive', folder: 'Escolher pasta', config: 'Tentar de novo' };
 let gateRunning = null;
 
 /** Shows the gate until the store needs nothing more from the user (sign-in, file choice). */

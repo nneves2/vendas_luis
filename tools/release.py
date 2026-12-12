@@ -5,8 +5,8 @@
 
 1. Builds dist\\MapaVendas <versão>.exe (the version is APP_VERSION in web/app.js: bump it first).
 2. Copies it to the Desktop and to the Google Drive app folder.
-3. Sends the older "MapaVendas *.exe" in those two folders to the Recycle Bin
-   (skipped, with a message, if that copy is open).
+3. Sends the older "MapaVendas *.exe" on the Desktop to the Recycle Bin (skipped, with a
+   message, if that copy is open). The older versions in Google Drive are kept.
 """
 import glob
 import os
@@ -55,6 +55,8 @@ def main():
             continue
         shutil.copy2(exe, os.path.join(folder, name))
         print(f'  copiado para {folder}')
+        if folder == DRIVE_FOLDER:
+            continue  # older versions stay in Google Drive
         for old in glob.glob(os.path.join(folder, 'MapaVendas *.exe')):
             if os.path.basename(old) == name:
                 continue

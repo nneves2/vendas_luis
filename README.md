@@ -24,7 +24,7 @@ On first run, click the folder chip at the top right and pick the data folder
 ```
 
 The version is `APP_VERSION` in `web/app.js` (2.01, 2.02, …): bump it for every release. It is shown in
-*Pasta de dados* (PC and phone) and names the exe; older `MapaVendas *.exe` in those two folders go to the Recycle Bin.
+*Pasta de dados* (PC and phone) and names the exe; older `MapaVendas *.exe` on the Desktop go to the Recycle Bin; the ones in Google Drive are kept.
 
 ## Data folder
 

@@ -35,14 +35,20 @@ Instalação
    (Acontece porque a aplicação não tem assinatura digital; só aparece uma vez.)
 
 Escolher a pasta dos dados (só na primeira vez)
-1. No canto superior direito clique no caminho da pasta (o botão com a bolinha verde).
-2. Clique em "Escolher…" e selecione a pasta Vendas do Google Drive
-   (ex.: G:\O meu disco\Vendas).
-3. Confirme que aparecem os ficheiros vendas.csv e objetivos.csv e clique em
-   "Usar esta pasta". A escolha fica memorizada.
+1. Ao abrir pela primeira vez a aplicação não usa nenhuma pasta: pede logo para
+   escolher uma. Clique em "Escolher pasta".
+2. Selecione a pasta Vendas do Google Drive (ex.: G:\O meu disco\Vendas), onde estão
+   os ficheiros vendas.csv e objetivos.csv. A escolha fica memorizada.
+3. Para mudar de pasta mais tarde: no canto superior direito clique no caminho da
+   pasta (o botão com a bolinha verde) > "Escolher…" > "Usar esta pasta".
 
 Uso
 - Fechar a janela fecha a aplicação.
+- "Exportar Excel" e "Exportar PDF" fazem o relatório das vendas da tabela para o que
+  estiver selecionado no topo: Unidades, Faturação ou Comissões (este com o prémio de
+  volume). Os relatórios de Unidades e de Faturação não mostram comissões.
+- O prémio de volume só conta as vendas das categorias VP e VCL. Fichas sem categoria
+  não contam até a terem.
 - A bolinha no canto superior direito:
     verde    = tudo bem
     amarela  = o Google Drive criou uma cópia em conflito (ex.: "vendas (1).csv");

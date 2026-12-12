@@ -297,3 +297,4 @@ td.right, th.right { text-align: right; white-space: nowrap; }
     .prize-table td, .prize-table th { padding: 8px 6px; }
     .prize-table th { white-space: normal; }
 }
+.prize-nocat { color: #d28e05; font-size: 11px; white-space: nowrap; }

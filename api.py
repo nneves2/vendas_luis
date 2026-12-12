@@ -90,10 +90,22 @@ def save_config(cfg):
         json.dump(cfg, f, ensure_ascii=False, indent=2)
 
 
+class NoFolder(OSError):
+    """No data folder chosen yet: the user has to pick one in the app."""
+
+
 def data_dir():
-    """Data folder: env var > saved config > folder of the app."""
-    folder = os.environ.get('VENDAS_DATA_DIR') or load_config().get('data_dir') or app_dir()
-    return os.path.abspath(folder)
+    """Data folder: env var > saved config. No default: until the user picks a folder
+    this returns '' and the app asks for one."""
+    folder = os.environ.get('VENDAS_DATA_DIR') or load_config().get('data_dir') or ''
+    return os.path.abspath(folder) if folder else ''
+
+
+def require_dir():
+    folder = data_dir()
+    if not folder:
+        raise NoFolder('Escolha a pasta dos ficheiros de vendas.')
+    return folder
 
 
 # ---------------------------------------------------------------- CSV storage
@@ -112,7 +124,7 @@ class CsvTable:
 
     @property
     def path(self):
-        return os.path.join(data_dir(), self.filename)
+        return os.path.join(require_dir(), self.filename)
 
     def version(self):
         try:
@@ -274,6 +286,8 @@ WEB_DIR = resource_path('web')
 def handle_exception(e):
     if isinstance(e, HTTPException):
         return jsonify({'success': False, 'error': e.description}), e.code
+    if isinstance(e, NoFolder):
+        return jsonify({'success': False, 'error': str(e), 'no_folder': True}), 409
     if isinstance(e, FileBusy):
         log('ERROR', str(e))
         return jsonify({'success': False, 'error': str(e)}), 423
@@ -288,8 +302,9 @@ def status():
     return jsonify({
         'success': True,
         'data_dir': folder,
-        'data_dir_exists': os.path.isdir(folder),
-        'files': {name: {'exists': os.path.exists(t.path), 'version': t.version()} for name, t in TABLES.items()},
+        'data_dir_exists': bool(folder) and os.path.isdir(folder),
+        'files': {name: {'exists': bool(folder) and os.path.exists(t.path), 'version': t.version()}
+                  for name, t in TABLES.items()},
         'conflicts': conflict_files(),
     })
 
@@ -317,7 +332,7 @@ def browse_folder():
     picked = ''
     if WINDOW is not None:  # running inside the app window
         import webview
-        result = WINDOW.create_file_dialog(webview.FOLDER_DIALOG, directory=data_dir())
+        result = WINDOW.create_file_dialog(webview.FOLDER_DIALOG, directory=data_dir() or os.path.expanduser('~'))
         picked = result[0] if result else ''
     else:
         import tkinter
@@ -325,7 +340,7 @@ def browse_folder():
         root = tkinter.Tk()
         root.withdraw()
         root.attributes('-topmost', True)
-        picked = filedialog.askdirectory(initialdir=data_dir(), title='Pasta dos ficheiros de vendas')
+        picked = filedialog.askdirectory(initialdir=data_dir() or os.path.expanduser('~'), title='Pasta dos ficheiros de vendas')
         root.destroy()
     return jsonify({'success': True, 'data_dir': os.path.abspath(picked) if picked else ''})
 
@@ -341,6 +356,8 @@ def _table(name):
 @app.post('/api/backup')
 def daily_backup():
     """Daily copy of the data files (the app calls this when it opens)."""
+    if not data_dir():
+        return jsonify({'success': True})
     try:
         for table in TABLES.values():
             with table.lock:
@@ -426,14 +443,15 @@ def main():
     if port_in_use():  # already running: just show it
         webbrowser.open(url)
         return
-    log('INFO', f"Pasta de dados: {data_dir()}")
+    log('INFO', f"Pasta de dados: {data_dir() or '(por escolher)'}")
     threading.Thread(target=run_server, daemon=True).start()
     if not use_browser:
         global WINDOW
         try:
             import webview  # native app window (pip install pywebview)
             webview.settings['ALLOW_DOWNLOADS'] = True  # Exportar Excel (off by default in pywebview)
-            WINDOW = webview.create_window('Mapa de Vendas', url, width=1360, height=900, min_size=(900, 600))
+            WINDOW = webview.create_window('Mapa de Vendas', url, width=1360, height=900, min_size=(900, 600),
+                                           maximized=True)
             webview.start()  # returns when the window is closed; the server thread dies with the process
             return
         except Exception as e:  # missing package or WebView2 runtime -> use the browser
