@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.07';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.08';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -1290,15 +1290,20 @@ async function exportReportPdf() {
             doc.text(spec.mesLabel(r).toUpperCase(), M + 4, y + 1);
             y += 6;
         }
-        fits(8);
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.text);
-        cols.forEach((c, i) => {
+        // Modelo wraps onto a second line when long (more than two lines: cut with "...")
+        let model = doc.splitTextToSize(String(cols[0].get(r)), cols[0].w - 6);
+        if (model.length > 2) model = [model[0], doc.splitTextToSize(model.slice(1).join(' '), cols[0].w - 10)[0] + '...'];
+        const extra = (model.length - 1) * 4;
+        fits(8 + extra);
+        doc.text(model, M + 4, y, { lineHeightFactor: 1.2 });
+        cols.slice(1).forEach(c => {
             const v = c.get(r);
             const txt = c.euro ? (v === '' ? (isOpen(r) ? '' : '-') : euro(v)) : c.date ? (v ? fromIsoDate(v) : '-') : String(v);
-            doc.text(i ? doc.splitTextToSize(txt, c.w)[0] || '' : doc.splitTextToSize(txt, c.w - 6)[0] || '', i ? at(c) : M + 4, y, opt(c));
+            doc.text(doc.splitTextToSize(txt, c.w)[0] || '', at(c), y, opt(c));
         });
-        doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.2); doc.line(M, y + 2.6, W - M, y + 2.6);
-        y += 7;
+        doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.2); doc.line(M, y + 2.6 + extra, W - M, y + 2.6 + extra);
+        y += 7 + extra;
     }
 
     // totals row, then the summary box
