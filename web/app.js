@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.09';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.10';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -607,7 +607,7 @@ function renderTable() {
             <td><div class="client">${esc(r.Cliente_Nome)}</div>${r.Email ? `<div class="sub">${esc(r.Email)}</div>` : ''}</td>
             <td class="num">${esc(r.Telemovel_1)}</td>
             <td>${esc(r.Modelo)}${prop ? `<div class="sub">${esc(prop)}</div>` : ''}</td>
-            <td class="plate">${esc(r.Matricula)}</td>
+            <td class="plate">${esc(r.Matricula)}${r.Chassi ? `<div class="chassi-sub">${esc(r.Chassi)}</div>` : ''}</td>
             <td class="plate chassi">${esc(r.Chassi)}</td>
             <td>${cat ? `<span class="badge">${cat}</span>` : ''}</td>
             <td class="right num">${fmtEuro(num(r.Valor_Venda))}</td>

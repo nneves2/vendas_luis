@@ -161,6 +161,7 @@ td.right, th.right { text-align: right; white-space: nowrap; }
 .plate { font-family: Consolas, monospace; color: var(--primary-soft); white-space: nowrap; }
 /* chassis number: one line, a bit smaller; Cliente and Viatura wrap onto two lines to make room */
 .plate.chassi { font-size: 12px; }
+.chassi-sub { display: none; }   /* phone: the chassis goes under the plate (its own column is hidden) */
 .badge {
     display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 700;
     background: var(--surface-3); color: var(--text-dim); margin-right: 3px;
@@ -260,6 +261,7 @@ td.right, th.right { text-align: right; white-space: nowrap; }
     .brand span { display: none; }
     .chart-box { height: 260px; }
     td, th { padding: 10px 8px; }
+    .chassi-sub { display: block; font-size: 11px; color: var(--text-dim); margin-top: 2px; }
 }
 
 /* birthdays pop-up */
