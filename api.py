@@ -451,7 +451,7 @@ def main():
             import webview  # native app window (pip install pywebview)
             webview.settings['ALLOW_DOWNLOADS'] = True  # Exportar Excel (off by default in pywebview)
             WINDOW = webview.create_window('Mapa de Vendas', url, width=1360, height=900, min_size=(900, 600),
-                                           maximized=True)
+                                           maximized=True, text_select=True)  # text can be selected and copied
             webview.start()  # returns when the window is closed; the server thread dies with the process
             return
         except Exception as e:  # missing package or WebView2 runtime -> use the browser

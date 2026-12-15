@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.08';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.09';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -596,7 +596,7 @@ function renderTable() {
     if (mc) mc.onclick = () => { state.month = null; renderKpis(); renderChart(); renderTable(); };
 
     if (!rows.length) {
-        $('#tbody').innerHTML = `<tr><td colspan="8" class="empty">Sem vendas para mostrar.</td></tr>`;
+        $('#tbody').innerHTML = `<tr><td colspan="9" class="empty">Sem vendas para mostrar.</td></tr>`;
         return;
     }
     $('#tbody').innerHTML = rows.map(r => {
@@ -608,6 +608,7 @@ function renderTable() {
             <td class="num">${esc(r.Telemovel_1)}</td>
             <td>${esc(r.Modelo)}${prop ? `<div class="sub">${esc(prop)}</div>` : ''}</td>
             <td class="plate">${esc(r.Matricula)}</td>
+            <td class="plate chassi">${esc(r.Chassi)}</td>
             <td>${cat ? `<span class="badge">${cat}</span>` : ''}</td>
             <td class="right num">${fmtEuro(num(r.Valor_Venda))}</td>
             <td class="right num">${fmtEuro(num(r.Comissao))}</td>
@@ -1689,7 +1690,11 @@ function wire() {
     let searchTimer;
     $('#search').oninput = e => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.search = e.target.value; renderTable(); }, 120); };
     $('#openChip').onclick = () => { state.openOnly = !state.openOnly; state.month = null; renderKpis(); renderChart(); renderTable(); };
-    $('#tbody').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('a')) openCard(tr.dataset.id); };
+    $('#tbody').onclick = e => {
+        if (String(window.getSelection())) return;      // dragging to select text (to copy it) does not open the card
+        const tr = e.target.closest('tr[data-id]');
+        if (tr && !e.target.closest('a')) openCard(tr.dataset.id);
+    };
     $('#newBtn').onclick = () => openCard(null, true);
     $('#exportBtn').onclick = exportReportExcel;
     $('#exportPdfBtn').onclick = exportReportPdf;
@@ -1820,7 +1825,27 @@ function fail(e) {
     toast(e.message, 'err');
 }
 
+// ============================================================ Christmas touches (1 December to 6 January)
+/** Light garland under the top bar, a greeting, gentle snow. Nothing else changes; off outside the season. */
+function seasonalTouches() {
+    const d = new Date(), m = d.getMonth() + 1, day = d.getDate();
+    const xmas = m === 12 || (m === 1 && day <= 6);
+    document.body.classList.toggle('xmas', xmas);
+    if (!xmas || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const flakes = [];
+    for (let i = 0; i < 28; i++) {
+        const size = 3 + Math.random() * 5;
+        const star = Math.random() < 0.3;
+        flakes.push(`<i class="${star ? 'flake star' : 'flake'}" style="left:${(Math.random() * 100).toFixed(1)}%;
+            ${star ? `font-size:${(size * 2.2).toFixed(1)}px` : `width:${size.toFixed(1)}px;height:${size.toFixed(1)}px`};
+            animation-duration:${(12 + Math.random() * 14).toFixed(1)}s,${(3 + Math.random() * 3).toFixed(1)}s;
+            animation-delay:-${(Math.random() * 26).toFixed(1)}s,-${(Math.random() * 3).toFixed(1)}s">${star ? '❄' : ''}</i>`);
+    }
+    $('#snow').innerHTML = flakes.join('');
+}
+
 async function init() {
+    seasonalTouches();
     wire();
     resetTargetForm();
     if (store.prepare) store.prepare();

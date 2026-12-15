@@ -20,6 +20,7 @@
         <button class="tab" data-tab="objetivos">Objetivos</button>
     </nav>
     <div class="spacer"></div>
+    <div class="xmas-greet xmas-only" title="Boas Festas!"><span class="xmas-tree">🎄</span><span class="xmas-text">Boas Festas!</span></div>
     <button class="sync-chip hidden" id="bdayChip" title="Aniversários de hoje">🎂 <span id="bdayCount">0</span></button>
     <button class="sync-chip" id="syncChip" title="Pasta de dados — clique para alterar">
         <span class="dot" id="syncDot"></span><span class="path" id="syncPath">A carregar…</span>
@@ -27,6 +28,7 @@
 </header>
 
 <div id="banners"></div>
+<div class="snow xmas-only" id="snow" aria-hidden="true"></div>
 
 <main>
     <!-- ===================== VENDAS ===================== -->
@@ -86,7 +88,7 @@
             <table>
                 <thead>
                     <tr>
-                        <th>Mês</th><th>Cliente</th><th>Contacto</th><th>Viatura</th><th>Matrícula</th>
+                        <th>Mês</th><th>Cliente</th><th>Contacto</th><th>Viatura</th><th>Matrícula</th><th>Chassi</th>
                         <th>Cat.</th><th class="right">Valor</th><th class="right">Comissão</th>
                     </tr>
                 </thead>
