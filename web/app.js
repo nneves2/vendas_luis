@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.10';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.11';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -1825,27 +1825,7 @@ function fail(e) {
     toast(e.message, 'err');
 }
 
-// ============================================================ Christmas touches (1 December to 6 January)
-/** Light garland under the top bar, a greeting, gentle snow. Nothing else changes; off outside the season. */
-function seasonalTouches() {
-    const d = new Date(), m = d.getMonth() + 1, day = d.getDate();
-    const xmas = m === 12 || (m === 1 && day <= 6);
-    document.body.classList.toggle('xmas', xmas);
-    if (!xmas || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const flakes = [];
-    for (let i = 0; i < 28; i++) {
-        const size = 3 + Math.random() * 5;
-        const star = Math.random() < 0.3;
-        flakes.push(`<i class="${star ? 'flake star' : 'flake'}" style="left:${(Math.random() * 100).toFixed(1)}%;
-            ${star ? `font-size:${(size * 2.2).toFixed(1)}px` : `width:${size.toFixed(1)}px;height:${size.toFixed(1)}px`};
-            animation-duration:${(12 + Math.random() * 14).toFixed(1)}s,${(3 + Math.random() * 3).toFixed(1)}s;
-            animation-delay:-${(Math.random() * 26).toFixed(1)}s,-${(Math.random() * 3).toFixed(1)}s">${star ? '❄' : ''}</i>`);
-    }
-    $('#snow').innerHTML = flakes.join('');
-}
-
 async function init() {
-    seasonalTouches();
     wire();
     resetTargetForm();
     if (store.prepare) store.prepare();
