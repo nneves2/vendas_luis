@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.12';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.13';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -1233,6 +1233,9 @@ function openRi() {
 }
 const closeRi = () => $('#riModal').classList.add('hidden');
 
+/** The workshop's own form, drawn box by box as the original (REQ ... .pdf): its layout and words, not the theme of the reports */
+const RI_LOGO = 'data:image/jpeg;base64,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';
+
 async function exportRiPdf() {
     const f = $('#riForm');
     const v = name => pdfText(f[name].value);
@@ -1241,109 +1244,111 @@ async function exportRiPdf() {
     try { await loadLib(PDF_LIB, () => window.jspdf && window.jspdf.jsPDF); }
     catch (e) { toast(e.message, 'err'); return; }
     const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
-    const W = 210, M = 16, CW = W - 2 * M;
-    pdfHeader(doc, 'REQUISIÇÃO INTERNA', 'Preparação VN', [v('modelo'), v('matricula'), v('cliente')].filter(Boolean).join('  ·  '));
+    const LW = 0.45;   // the form's lines
+    doc.setDrawColor('#000000'); doc.setTextColor('#000000'); doc.setLineCap('butt'); doc.setLineJoin('miter');
 
-    let y = 52;
-    const band = title => {
-        doc.setFillColor(PDF_C.redLight); doc.roundedRect(M, y - 5.5, CW, 8, 1.5, 1.5, 'F');
-        doc.setFillColor(PDF_C.red); doc.rect(M, y - 5.5, 1.4, 8, 'F');
-        doc.setTextColor(PDF_C.red); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
-        doc.text(pdfText(title.toUpperCase()), M + 5, y);
-        y += 9;
+    // the labels share one size: the longest line fills the width it has on the form
+    doc.setFont('helvetica', 'bold');
+    const LS = 130.3 / doc.getStringUnitWidth('CAPTURA DE ÉCRAN DA VERIFICAÇÃO DE CAMPANHA A REALIZAR (<48H ANTES DA DATA ENTRGA)') * 72 / 25.4;
+    const label = (text, x, y, opt = {}) => {
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(opt.size || LS);
+        const w = doc.getTextWidth(text), x0 = opt.center ? x - w / 2 : x;
+        doc.text(text, x0, y);
+        if (opt.underline) { doc.setLineWidth(0.3); doc.line(x0, y + 0.6, x0 + w, y + 0.6); }
     };
-    const label = (text, x, yy, opt) => {
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(PDF_C.dim);
-        doc.text(pdfText(text.toUpperCase()), x, yy, opt);
+    const rect = (x, y, w, h, fill) => {
+        doc.setLineWidth(LW);
+        if (fill) doc.setFillColor(fill);
+        doc.rect(x, y, w, h, fill ? 'FD' : 'S');
     };
-    const rowText = (text, x, yy) => {   // a line of the form, beside its box
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.text);
-        doc.text(pdfText(text), x, yy);
+    /** A value centred in its box, made smaller when it does not fit */
+    const value = (text, x, y, w, h, bold) => {
+        if (!text) return;
+        let size = bold ? LS : 11;
+        doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size);
+        while (size > 6 && doc.getTextWidth(text) > w - 3) doc.setFontSize(size -= 0.5);
+        doc.text(text, x + w / 2, y + h / 2 + size * 0.3528 * 0.36, { align: 'center' });
     };
-    /** A box with the value centred (or left-aligned for long text) */
-    const box = (x, yy, w, h, value, left) => {
-        doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.4); doc.setFillColor('#ffffff');
-        doc.roundedRect(x, yy, w, h, 1.2, 1.2, 'FD');
-        if (!value) return;
-        doc.setFont('helvetica', 'normal'); doc.setTextColor(PDF_C.text);
-        let size = 10.5;
-        doc.setFontSize(size);
-        if (left) {
-            const lines = doc.splitTextToSize(value, w - 6).slice(0, Math.max(1, Math.floor((h - 2) / 4.6)));
-            doc.text(lines, x + 3, yy + 5.6);
-            return;
-        }
-        while (size > 7 && doc.getTextWidth(value) > w - 4) doc.setFontSize(size -= 0.5);
-        doc.text(value, x + w / 2, yy + h / 2 + 1.3, { align: 'center' });
+    const mid = (y, h) => y + h / 2 + LS * 0.3528 * 0.36;   // baseline of a label beside a box
+    const tick = (x, y, w, h) => {   // ✓ in the middle of a box
+        const cx = x + w / 2, cy = y + h / 2;
+        doc.setLineWidth(0.55); doc.setLineJoin('round'); doc.setLineCap('round');
+        doc.lines([[1.4, 2.1], [2.4, -5.1]], cx - 2.1, cy + 0.4, [1, 1], 'S');
+        doc.setLineJoin('miter'); doc.setLineCap('butt');
     };
-    const check = (x, yy, on) => {   // 6 mm square, a red tick when chosen
-        doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.4); doc.setFillColor('#ffffff');
-        doc.roundedRect(x, yy, 6, 6, 1, 1, 'FD');
-        if (!on) return;
-        doc.setDrawColor(PDF_C.red); doc.setLineWidth(0.9); doc.setLineCap('round'); doc.setLineJoin('round');
-        doc.lines([[1.3, 1.5], [2.6, -3.6]], x + 1.4, yy + 3.2, [1, 1], 'S');
+    const checkBox = (x, y, w, h, on) => {   // double border, as on the form
+        rect(x, y, w, h);
+        doc.setLineWidth(0.2); doc.rect(x + 0.45, y + 0.45, w - 0.9, h - 0.9, 'S');
+        if (on) tick(x, y, w, h);
     };
 
-    // vehicle and customer: boxes like the original form
-    band('Veículo e cliente');
-    const vw = [72, 64, CW - 72 - 64 - 8];
-    [['Modelo', v('modelo')], ['Chassis', v('chassis')], ['Matrícula', v('matricula')]].reduce((x, [l, val], i) => {
-        label(l, x + vw[i] / 2, y, { align: 'center' });
-        box(x, y + 2, vw[i], 9, val);
-        return x + vw[i] + 4;
-    }, M);
-    y += 16;
-    label('Cliente', W / 2, y, { align: 'center' });
-    box(M, y + 2, CW, 9, v('cliente'));
-    y += 20;
+    // frame, logo and title
+    rect(8.2, 19.2, 197.6, 247.6);
+    doc.addImage(RI_LOGO, 'JPEG', 20.8, 21.5, 38.2, 25.8);
+    doc.setFont('helvetica', 'bold');
+    const TS = 94.8 / doc.getStringUnitWidth('REQUISIÇÃO INTERNA DE PREPARAÇÃO VN') * 72 / 25.4;
+    label('REQUISIÇÃO INTERNA DE PREPARAÇÃO VN', 112.1, 27.6, { center: true, size: TS, underline: true });
 
-    band('Requisita-se à oficina de');
+    // modelo, chassis, matrícula, cliente: a grey heading over the value
+    const GREY = '#d9d9d9';
+    [['MODELO', 18.1, 67.1, v('modelo')], ['CHASSIS', 98.4, 41.3, v('chassis')], ['MATRICULA', 152.9, 39.7, v('matricula')],
+     ['CLIENTE', 18.1, 174.5, v('cliente')]].forEach(([head, x, w, val], i) => {
+        const y = i < 3 ? 50.2 : 71.1;
+        rect(x, y, w, 8.4, GREY);
+        label(head, x + w / 2, mid(y, 8.4), { center: true });
+        rect(x, y + 8.4, w, 8.2);
+        value(val, x, y + 8.4, w, 8.2);
+    });
+
+    // workshop
     const of = radio('oficina');
-    [['Auto Benfica', M + 4], ['Auto M. Almada', M + CW / 2 + 4]].forEach(([name, x]) => {
-        check(x, y - 4.5, of === name);
-        rowText(name.toUpperCase(), x + 9, y);
-    });
-    y += 12;
+    label('REQUISITA-SE À OFICINA DE:', 18.7, 100.5, { underline: true });
+    label('AUTO BENFICA', 72.6, 101.0);
+    checkBox(98.4, 95.8, 14.8, 8.2, of === 'Auto Benfica');
+    label('AUTO M. ALMADA', 140.3, 101.0);
+    checkBox(177.1, 95.5, 15.6, 8.4, of === 'Auto M. Almada');
 
-    band('Descrição dos trabalhos');
-    const bx = M + CW - 62;   // right-hand boxes
-    rowText('Preparação de veículo novo para entrega a cliente final em', M + 2, y);
-    box(bx, y - 6, 62, 9, d('entrega'));
-    y += 12;
-    rowText('Preparação de veículo para exposição em', M + 2, y);
-    box(bx, y - 6, 62, 9, d('exposicao'));
-    y += 12;
+    // work to be done
+    label('DESCRIÇÃO DOS TRABALHOS:', 18.7, 115.6, { underline: true });
+    label('PREPARAÇÃO DE VEICULO NOVO PARA ENTREGA A CLIENTE FINAL EM', 18.9, mid(121.2, 8.2));
+    rect(126.4, 121.2, 66.2, 8.2); value(d('entrega'), 126.4, 121.2, 66.2, 8.2);
+    label('PREPARAÇAO DE VEICULO PARA EXPOSIÇÃO EM:', 18.9, mid(133.7, 8.2));
+    rect(126.4, 133.7, 66.2, 8.2); value(d('exposicao'), 126.4, 133.7, 66.2, 8.2);
+
     const pecas = radio('pecas');
-    rowText('Requisição de peças / acessórios', M + 2, y);
-    let x = M + 70;
-    rowText('Sim', x, y); check(x + 8, y - 4.5, pecas === 'SIM');
-    x += 20;
-    rowText('Nº OR', x, y); box(x + 12, y - 6, 42, 9, v('nor'));
-    x = M + CW - 16;
-    rowText('Não', x, y); check(x + 10, y - 4.5, pecas === 'NAO');
-    y += 12;
-    rowText('Montagem de', M + 2, y);
-    box(M + 30, y - 6, CW - 30, 9, v('montagem'), true);
-    y += 13;
-    [['midtronics', 'Ticket Midtronics em caso de substituição bateria ou carga 1º ticket'],
-     ['campanha', 'Captura de écran da verificação de campanha a realizar (<48h antes da data entrega)'],
-     ['manutencao', 'Plano de manutenção']].forEach(([name, text]) => {
-        rowText(text, M + 2, y);
-        check(M + CW - 6, y - 4.5, f[name].checked);
-        y += 10;
+    label('REQUISIÇÃO DE PEÇAS  / ACESSÓRIOS:', 18.9, mid(150.4, 8.1));
+    [[85.2, 13.2, 'SIM'], [98.4, 14.7], [113.1, 13.3, 'Nº OR'], [126.4, 26.6], [164.1, 13.0, 'NÃO'], [177.1, 15.5]].forEach(([x, w, t]) => {
+        rect(x, 150.4, w, 8.1);
+        if (t) label(t, x + w / 2, mid(150.4, 8.1), { center: true });
     });
-    y += 2;
-    rowText('Obs', M + 2, y);
-    box(M + 30, y - 6, CW - 30, 16, v('obs'), true);
-    y += 22;
+    if (pecas === 'SIM') tick(98.4, 150.4, 14.7, 8.1);
+    if (pecas === 'NAO') tick(177.1, 150.4, 15.5, 8.1);
+    value(v('nor'), 126.4, 150.4, 26.6, 8.1);
 
-    band('Requisição');
-    rowText('Requisitado por', M + 2, y);
-    box(M + 32, y - 6, 70, 9, v('por').toUpperCase());
-    rowText('Data', M + CW - 62 - 12, y);
-    box(M + CW - 62, y - 6, 62, 9, d('data'));
+    label('MONTAGEM DE:', 18.9, mid(162.9, 8.1));
+    rect(55.5, 162.9, 137.1, 8.1); value(v('montagem'), 55.5, 162.9, 137.1, 8.1);
 
-    pdfFooters(doc);
+    [['midtronics', 'TICKET MIDTRONICS EM CASO DE SUBSTITUIÇÃO BATERIA OU CARGA 1º TICKET', 175.3],
+     ['campanha', 'CAPTURA DE ÉCRAN DA VERIFICAÇÃO DE CAMPANHA A REALIZAR (<48H ANTES DA DATA ENTRGA)', 187.8],
+     ['manutencao', 'PLANO DE MANUTENÇÃO', 200.2]].forEach(([name, text, y]) => {
+        label(text, 18.9, mid(y, 8.1));
+        rect(177.0, y, 15.6, 8.1);
+        if (f[name].checked) tick(177.0, y, 15.6, 8.1);
+    });
+
+    // notes: two lines of the box
+    label('OBS:', 18.9, mid(216.9, 8.0));
+    rect(35.4, 216.9, 157.2, 16.1);
+    doc.setLineWidth(LW); doc.line(35.4, 225.0, 192.6, 225.0);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+    doc.splitTextToSize(v('obs'), 157.2 - 4).slice(0, 2).forEach((line, i) => doc.text(line, 37.4, 216.9 + 8.0 * i + 5.4));
+
+    // requested by
+    label('REQUISITADO POR:', 24.4, mid(245.9, 8.1));
+    rect(55.5, 245.9, 70.9, 8.1); value(v('por').toUpperCase(), 55.5, 245.9, 70.9, 8.1, true);
+    label('DATA:', 143.1, mid(245.9, 8.1));
+    rect(153.0, 245.9, 39.6, 8.1); value(d('data'), 153.0, 245.9, 39.6, 8.1);
+
     const id = (v('chassis').slice(-8) || v('matricula')) || 'Preparação';
     await saveFile(doc.output('blob'), pdfFileName(`RI ${id} ${v('cliente')}`));
 }
