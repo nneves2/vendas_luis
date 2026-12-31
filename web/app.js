@@ -24,7 +24,7 @@ const METRICS = {
     comissao: { label: 'Comissões', money: true },
 };
 const POLL_MS = 15000;
-const APP_VERSION = '2.11';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
+const APP_VERSION = '2.12';   // the one version number: shown in Pasta de dados, used for the .exe name (vendas.spec). +0.01 per release
 const NOW = new Date();
 const THIS_YEAR = NOW.getFullYear();
 const THIS_MONTH = NOW.getMonth() + 1;
@@ -714,6 +714,7 @@ function renderCard() {
     $('#saleEdit').classList.toggle('hidden', c.editing);
     $('#saleDelete').classList.toggle('hidden', c.editing || c.isNew);
     $('#salePdf').classList.toggle('hidden', c.editing || c.isNew);
+    $('#saleRi').classList.toggle('hidden', c.editing || c.isNew);
     $('#saleSave').classList.toggle('hidden', !c.editing);
     $('#saleCancel').classList.toggle('hidden', !c.editing);
     $('#saleForm').innerHTML = SECTIONS.map(s => `<div class="section"><h3>${s.title}</h3><div class="fields">${
@@ -1210,6 +1211,141 @@ async function exportCardPdf() {
 
     pdfFooters(doc);
     await saveFile(doc.output('blob'), pdfFileName(`Ficha ${name} ${pdfValue(rec, 'Mes', 'mes')}`));
+}
+
+// ============================================================ RI de preparação VN
+/** Opens the form of the workshop request, filled in from the sale card; the rest is typed there */
+function openRi() {
+    const rec = state.card && state.card.record;
+    if (!rec) return;
+    const f = $('#riForm');
+    f.reset();
+    f.modelo.value = rec.Modelo || '';
+    f.chassis.value = (rec.Chassi || '').toUpperCase();
+    f.matricula.value = (rec.Matricula || '').toUpperCase();
+    f.cliente.value = rec.Cliente_Nome || '';
+    f.querySelector('[name=oficina][value="Auto Benfica"]').checked = true;
+    f.entrega.value = toIsoDate(rec.Data_Entrega);
+    f.por.value = 'Luís Alves';
+    f.data.value = isoDay(new Date());
+    $('#riModal').classList.remove('hidden');
+    f.modelo.focus();
+}
+const closeRi = () => $('#riModal').classList.add('hidden');
+
+async function exportRiPdf() {
+    const f = $('#riForm');
+    const v = name => pdfText(f[name].value);
+    const radio = name => (f.querySelector(`[name=${name}]:checked`) || {}).value || '';
+    const d = name => fromIsoDate(f[name].value);
+    try { await loadLib(PDF_LIB, () => window.jspdf && window.jspdf.jsPDF); }
+    catch (e) { toast(e.message, 'err'); return; }
+    const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, M = 16, CW = W - 2 * M;
+    pdfHeader(doc, 'REQUISIÇÃO INTERNA', 'Preparação VN', [v('modelo'), v('matricula'), v('cliente')].filter(Boolean).join('  ·  '));
+
+    let y = 52;
+    const band = title => {
+        doc.setFillColor(PDF_C.redLight); doc.roundedRect(M, y - 5.5, CW, 8, 1.5, 1.5, 'F');
+        doc.setFillColor(PDF_C.red); doc.rect(M, y - 5.5, 1.4, 8, 'F');
+        doc.setTextColor(PDF_C.red); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
+        doc.text(pdfText(title.toUpperCase()), M + 5, y);
+        y += 9;
+    };
+    const label = (text, x, yy, opt) => {
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(PDF_C.dim);
+        doc.text(pdfText(text.toUpperCase()), x, yy, opt);
+    };
+    const rowText = (text, x, yy) => {   // a line of the form, beside its box
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(PDF_C.text);
+        doc.text(pdfText(text), x, yy);
+    };
+    /** A box with the value centred (or left-aligned for long text) */
+    const box = (x, yy, w, h, value, left) => {
+        doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.4); doc.setFillColor('#ffffff');
+        doc.roundedRect(x, yy, w, h, 1.2, 1.2, 'FD');
+        if (!value) return;
+        doc.setFont('helvetica', 'normal'); doc.setTextColor(PDF_C.text);
+        let size = 10.5;
+        doc.setFontSize(size);
+        if (left) {
+            const lines = doc.splitTextToSize(value, w - 6).slice(0, Math.max(1, Math.floor((h - 2) / 4.6)));
+            doc.text(lines, x + 3, yy + 5.6);
+            return;
+        }
+        while (size > 7 && doc.getTextWidth(value) > w - 4) doc.setFontSize(size -= 0.5);
+        doc.text(value, x + w / 2, yy + h / 2 + 1.3, { align: 'center' });
+    };
+    const check = (x, yy, on) => {   // 6 mm square, a red tick when chosen
+        doc.setDrawColor(PDF_C.rule); doc.setLineWidth(0.4); doc.setFillColor('#ffffff');
+        doc.roundedRect(x, yy, 6, 6, 1, 1, 'FD');
+        if (!on) return;
+        doc.setDrawColor(PDF_C.red); doc.setLineWidth(0.9); doc.setLineCap('round'); doc.setLineJoin('round');
+        doc.lines([[1.3, 1.5], [2.6, -3.6]], x + 1.4, yy + 3.2, [1, 1], 'S');
+    };
+
+    // vehicle and customer: boxes like the original form
+    band('Veículo e cliente');
+    const vw = [72, 64, CW - 72 - 64 - 8];
+    [['Modelo', v('modelo')], ['Chassis', v('chassis')], ['Matrícula', v('matricula')]].reduce((x, [l, val], i) => {
+        label(l, x + vw[i] / 2, y, { align: 'center' });
+        box(x, y + 2, vw[i], 9, val);
+        return x + vw[i] + 4;
+    }, M);
+    y += 16;
+    label('Cliente', W / 2, y, { align: 'center' });
+    box(M, y + 2, CW, 9, v('cliente'));
+    y += 20;
+
+    band('Requisita-se à oficina de');
+    const of = radio('oficina');
+    [['Auto Benfica', M + 4], ['Auto M. Almada', M + CW / 2 + 4]].forEach(([name, x]) => {
+        check(x, y - 4.5, of === name);
+        rowText(name.toUpperCase(), x + 9, y);
+    });
+    y += 12;
+
+    band('Descrição dos trabalhos');
+    const bx = M + CW - 62;   // right-hand boxes
+    rowText('Preparação de veículo novo para entrega a cliente final em', M + 2, y);
+    box(bx, y - 6, 62, 9, d('entrega'));
+    y += 12;
+    rowText('Preparação de veículo para exposição em', M + 2, y);
+    box(bx, y - 6, 62, 9, d('exposicao'));
+    y += 12;
+    const pecas = radio('pecas');
+    rowText('Requisição de peças / acessórios', M + 2, y);
+    let x = M + 70;
+    rowText('Sim', x, y); check(x + 8, y - 4.5, pecas === 'SIM');
+    x += 20;
+    rowText('Nº OR', x, y); box(x + 12, y - 6, 42, 9, v('nor'));
+    x = M + CW - 16;
+    rowText('Não', x, y); check(x + 10, y - 4.5, pecas === 'NAO');
+    y += 12;
+    rowText('Montagem de', M + 2, y);
+    box(M + 30, y - 6, CW - 30, 9, v('montagem'), true);
+    y += 13;
+    [['midtronics', 'Ticket Midtronics em caso de substituição bateria ou carga 1º ticket'],
+     ['campanha', 'Captura de écran da verificação de campanha a realizar (<48h antes da data entrega)'],
+     ['manutencao', 'Plano de manutenção']].forEach(([name, text]) => {
+        rowText(text, M + 2, y);
+        check(M + CW - 6, y - 4.5, f[name].checked);
+        y += 10;
+    });
+    y += 2;
+    rowText('Obs', M + 2, y);
+    box(M + 30, y - 6, CW - 30, 16, v('obs'), true);
+    y += 22;
+
+    band('Requisição');
+    rowText('Requisitado por', M + 2, y);
+    box(M + 32, y - 6, 70, 9, v('por').toUpperCase());
+    rowText('Data', M + CW - 62 - 12, y);
+    box(M + CW - 62, y - 6, 62, 9, d('data'));
+
+    pdfFooters(doc);
+    const id = (v('chassis').slice(-8) || v('matricula')) || 'Preparação';
+    await saveFile(doc.output('blob'), pdfFileName(`RI ${id} ${v('cliente')}`));
 }
 
 /** The report of the sales in the table, for the metric chosen (Unidades / Faturação / Comissões).
@@ -1709,6 +1845,11 @@ function wire() {
     $('#saleSave').onclick = saveCard;
     $('#saleDelete').onclick = deleteCard;
     $('#salePdf').onclick = exportCardPdf;
+    $('#saleRi').onclick = openRi;
+    $('#riPdf').onclick = exportRiPdf;
+    $('#riForm').onsubmit = e => e.preventDefault();
+    $('#riClose').onclick = closeRi;
+    $('#riModal').onclick = e => { if (e.target.id === 'riModal') closeRi(); };
     $('#saleClose').onclick = () => closeCard();
     $('#saleModal').onclick = e => { if (e.target.id === 'saleModal') closeCard(); };
 
@@ -1761,6 +1902,7 @@ function wire() {
             if (!$('#fileModal').classList.contains('hidden')) $('#fileModal').classList.add('hidden');
             else if (!$('#bdayModal').classList.contains('hidden')) $('#bdayModal').classList.add('hidden');
             else if (!$('#settingsModal').classList.contains('hidden')) $('#settingsModal').classList.add('hidden');
+            else if (!$('#riModal').classList.contains('hidden')) closeRi();
             else if (state.card) closeCard();
         }
         if ((e.ctrlKey || e.metaKey) && e.key === 's' && state.card && state.card.editing) { e.preventDefault(); saveCard(); }

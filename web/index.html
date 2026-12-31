@@ -161,6 +161,7 @@
         <div class="modal-head">
             <h2 id="saleTitle"></h2>
             <button class="btn" id="salePdf" title="Exportar a ficha em PDF">PDF</button>
+            <button class="btn" id="saleRi" title="Requisição interna de preparação VN">RI Preparação</button>
             <button class="btn" id="saleEdit">Editar</button>
             <button class="btn danger" id="saleDelete">Apagar</button>
             <button class="btn primary hidden" id="saleSave">Guardar</button>
@@ -168,6 +169,52 @@
             <button class="btn ghost" id="saleClose" title="Fechar (Esc)">✕</button>
         </div>
         <div class="modal-body"><div class="form-grid" id="saleForm"></div></div>
+    </div>
+</div>
+
+<!-- ===================== RI DE PREPARAÇÃO VN ===================== -->
+<div class="modal-backdrop hidden" id="riModal">
+    <div class="modal">
+        <div class="modal-head">
+            <h2>RI de Preparação VN</h2>
+            <button class="btn primary" id="riPdf">Gerar PDF</button>
+            <button class="btn ghost" id="riClose" title="Fechar (Esc)">✕</button>
+        </div>
+        <form class="modal-body ri-form" id="riForm" autocomplete="off">
+            <div class="section"><h3>Veículo e cliente</h3><div class="ri-grid3">
+                <div class="f"><label>Modelo</label><input class="input" name="modelo"></div>
+                <div class="f"><label>Chassis</label><input class="input" name="chassis" spellcheck="false"></div>
+                <div class="f"><label>Matrícula</label><input class="input" name="matricula" spellcheck="false"></div>
+                <div class="f wide"><label>Cliente</label><input class="input" name="cliente"></div>
+            </div></div>
+            <div class="section"><h3>Requisita-se à oficina de</h3><div class="ri-checks">
+                <label><input type="radio" name="oficina" value="Auto Benfica"> Auto Benfica</label>
+                <label><input type="radio" name="oficina" value="Auto M. Almada"> Auto M. Almada</label>
+            </div></div>
+            <div class="section"><h3>Descrição dos trabalhos</h3><div class="ri-grid3">
+                <div class="f"><label>Preparação para entrega a cliente final em</label><input class="input" type="date" name="entrega"></div>
+                <div class="f"><label>Preparação para exposição em</label><input class="input" type="date" name="exposicao"></div>
+                <div class="f"></div>
+                <div class="f"><label>Requisição de peças / acessórios</label>
+                    <div class="ri-checks">
+                        <label><input type="radio" name="pecas" value="SIM"> Sim</label>
+                        <label><input type="radio" name="pecas" value="NAO"> Não</label>
+                    </div></div>
+                <div class="f"><label>Nº OR</label><input class="input" name="nor"></div>
+                <div class="f"></div>
+                <div class="f wide"><label>Montagem de</label><input class="input" name="montagem"></div>
+                <div class="f wide ri-checks col">
+                    <label><input type="checkbox" name="midtronics"> Ticket Midtronics em caso de substituição bateria ou carga 1º ticket</label>
+                    <label><input type="checkbox" name="campanha"> Captura de écran da verificação de campanha a realizar (&lt;48h antes da data entrega)</label>
+                    <label><input type="checkbox" name="manutencao"> Plano de manutenção</label>
+                </div>
+                <div class="f wide"><label>Obs</label><textarea class="input" name="obs" rows="2"></textarea></div>
+            </div></div>
+            <div class="section"><h3>Requisição</h3><div class="ri-grid3">
+                <div class="f"><label>Requisitado por</label><input class="input" name="por"></div>
+                <div class="f"><label>Data</label><input class="input" type="date" name="data"></div>
+            </div></div>
+        </form>
     </div>
 </div>
 

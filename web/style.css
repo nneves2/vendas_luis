@@ -199,6 +199,14 @@ td.right, th.right { text-align: right; white-space: nowrap; }
 .cats .input { width: 64px; text-align: center; }
 .cats label { display: flex; flex-direction: column; align-items: center; font-size: 11px; color: var(--text-dim); gap: 2px; }
 .f.invalid .input { border-color: var(--critical); }
+.ri-form { display: flex; flex-direction: column; gap: 22px; }
+.ri-grid3 { display: grid; grid-template-columns: 2fr 2fr 1.4fr; gap: 12px 14px; align-items: end; }
+.ri-checks { display: flex; gap: 22px; flex-wrap: wrap; font-size: 14px; }
+.ri-checks.col { flex-direction: column; gap: 8px; }
+.ri-checks label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; color: var(--text); }
+.ri-checks input { width: 17px; height: 17px; accent-color: var(--primary); }
+textarea.input { resize: vertical; }
+@media (max-width: 720px) { .ri-grid3 { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- objetivos */
 .obj-layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px; align-items: start; }
